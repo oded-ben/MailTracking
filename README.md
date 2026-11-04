@@ -1,8 +1,8 @@
 # MailTracking
 
-A tiny self-hosted email open tracker for **Outlook Classic (Windows)**, with an
-optional Chrome extension that covers **Gmail's web UI** too — both report to the
-same backend and dashboard.
+A tiny self-hosted email open tracker for **Outlook** (an Office Add-in that works in
+Classic, New Outlook, Outlook on the web, Mac and Mobile) and **Gmail's web UI** (a
+Chrome extension) — both report to the same backend and dashboard.
 
 You get an email when:
 
@@ -12,18 +12,14 @@ You get an email when:
 
 No subscription. Runs on Vercel + Upstash + Resend free tiers.
 
-> **Outlook Classic only — not "New Outlook."** Microsoft's modern
-> WebView2-based "New Outlook for Windows" has no VBA support at all; the
-> macro simply won't exist there (Alt+F11 does nothing) and tracking silently
-> stops with no error if you get switched over. Check the "Try the new
-> Outlook" toggle in the top-right of the Outlook window — if it's on, switch
-> back to Classic ("Go back to the classic Outlook") for this to work. See
-> [New Outlook compatibility](#new-outlook-compatibility-evaluation) below for
-> what supporting it for real would take.
+> **The old Outlook VBA macro is retired.** The add-in covers every Outlook client,
+> including Classic, so the macro is no longer needed (it is kept in
+> [`alt/outlook-macro/`](alt/outlook-macro/) for reference). See
+> [Retiring the macro](#retiring-the-vba-macro).
 
 ## How it works
 
-1. An Outlook VBA macro (or the Gmail extension) runs on every send: it generates
+1. The Outlook add-in (or the Gmail extension) runs on every send: it generates
    a unique ID, POSTs the subject + recipients + sending account to `/register`,
    and drops a 1x1 invisible image into the HTML body pointing at `/o/<id>.gif`.
 2. When the recipient's mail client loads that image, the Vercel function logs the
@@ -41,7 +37,7 @@ Outlook/Gmail ──register──▶ Vercel /register ──▶ Upstash Redis
 
 ```
 api/pixel.js       GET  /o/<id>.gif   log open + alerts, return the pixel
-api/register.js    POST /register     called by the Outlook macro / Gmail extension
+api/register.js    POST /register     called by the Outlook add-in / Gmail extension
 api/dashboard.js   GET  /dashboard    searchable/sortable table, snooze, CSV export, per-source health banner
 api/important.js   POST /api/important  star a row: extra not-opened reminders at 3 and 7 days
 api/delete.js      POST /api/delete  permanently remove tracked emails (dashboard bulk delete)
@@ -51,16 +47,15 @@ api/cron.js        GET  /api/cron     "not opened" sweep / digest send (Vercel c
 api/addin-commands.js  GET /outlook-addin/commands.js   Office Add-in handler (generated per-request)
 lib/tracker.js     shared: Redis client, config, Resend sender, sweep, digest
 vercel.json        routes (/o, /register, /dashboard, /outlook-addin/commands.js) + cron
-ThisOutlookSession.vba   the Outlook Classic macro
+alt/outlook-macro/    the retired Outlook Classic VBA macro (kept for reference)
 public/outlook-addin/  Office Add-in manifest + icons — see "Office Add-in" below
 alt/cloudflare/       the same tool as a single Cloudflare Worker (not needed for Vercel)
 alt/gmail-extension/  Chrome extension covering Gmail's web UI — see its own README
 ```
 
-**Gmail:** if your Gmail account is added *inside* Outlook Classic, it's already
-tracked — the macro doesn't care which account sends the mail. If you compose
-directly at mail.google.com, install `alt/gmail-extension/` (unpacked, a couple
-of minutes) — details in that folder's README.
+**Gmail:** if your Gmail account is added inside Outlook, the add-in tracks it like any
+other account. If you compose directly at mail.google.com, install
+`alt/gmail-extension/` (unpacked, a couple of minutes) — details in that folder's README.
 
 ---
 
@@ -92,7 +87,7 @@ The repo is already on GitHub, so use the Git integration:
 
    | name | value | required |
    |---|---|---|
-   | `SHARED_SECRET` | long random string (also goes in the Outlook macro / Gmail extension) | yes |
+   | `SHARED_SECRET` | long random string (also goes in the Gmail extension) | yes |
    | `RESEND_API_KEY` | from step 1 | yes |
    | `NOTIFY_TO` | where alerts are sent | yes |
    | `CRON_SECRET` | long random string (Vercel sends it to `/api/cron`) | recommended |
@@ -102,7 +97,7 @@ The repo is already on GitHub, so use the Git integration:
    | `BURST_WINDOW_MIN` / `BURST_COUNT` | default `30` / `3` | no |
    | `IGNORE_FIRST_SECONDS` | default `15` | no |
    | `RETENTION_DAYS` | how long each tracked email is kept (default `180`) | no |
-   | `STALE_DAYS` | dashboard warns when Outlook macro / add-in / Gmail extension has registered nothing for this many days (default `7`) | no |
+   | `STALE_DAYS` | dashboard warns when the Outlook add-in or the Gmail extension has registered nothing for this many days (default `7`) | no |
    | `NOTIFY_EVERY_OPEN` | `1` = email on every re-open (noisy) | no |
    | `DIGEST_MODE` | `1` = one daily summary email instead of instant alerts (default `0`) | no |
    | `NOTIFY_SENDER_TOO` | `1` = also cc the sending account on instant alerts (default `0`) | no |
@@ -120,18 +115,11 @@ The repo is already on GitHub, so use the Git integration:
 - `https://<domain>/login` → a sign-in form; the password is your `SHARED_SECRET` (see "Signing in" below)
 - `https://<domain>/api/cron?k=<SHARED_SECRET>` → `{"ok":true,"candidates":0,"sent":0}`
 
-### 4. Outlook macro (adds the pixel)
+### 4. Outlook add-in (adds the pixel)
 
-1. **File → Options → Trust Center → Trust Center Settings → Macro Settings** →
-   *"Notifications for digitally signed macros"* (recommended) or *"Enable all macros"*.
-2. **Alt+F11** → **Project1 (VbaProject.OTM) → Microsoft Outlook Objects →
-   ThisOutlookSession** → paste `ThisOutlookSession.vba`.
-3. Set `BASE` to your Vercel domain (no trailing slash) and `KEY` to `SHARED_SECRET`.
-4. *(Recommended)* Sign it: run `SelfCert.exe` from your Office folder, then
-   **Tools → Digital Signature → Choose** it.
-5. **Ctrl+S**, close the editor, **restart Outlook**, allow the macro if prompted.
-6. `TRACK_ALL = False` in the macro to only track messages you tag with the
-   **"Track"** category before sending.
+Deploy the Office Add-in as described in [Office Add-in](#office-add-in-classic-new-outlook-outlook-on-the-web-mac-mobile)
+below (admin center → Integrated apps → upload `manifest.xml`). Nothing to paste into
+Outlook itself.
 
 ### 5. Send yourself a test
 
@@ -216,7 +204,7 @@ kept as an escape hatch for calling it outside the browser.
 
 - Every alert subject gets a consistent **`[MailTracking] `** prefix (including
   digests), so it's a one-line filter/label rule in your inbox.
-- **Bcc recipients are never logged.** Both the Outlook macro and the Gmail
+- **Bcc recipients are never logged.** Both the Outlook add-in and the Gmail
   extension exclude Bcc addresses when building the recipient list that gets
   stored and shown — the whole point of Bcc is that recipients don't see each
   other, so it shouldn't end up sitting in a log column either. (One narrow
@@ -224,11 +212,10 @@ kept as an escape hatch for calling it outside the browser.
   when Gmail hasn't synced its hidden form fields yet, can't reliably isolate
   Bcc chips and may include them in that specific fallback case.)
 
-## Office Add-in (New Outlook, Outlook on the web, Mac, Mobile)
+## Office Add-in (Classic, New Outlook, Outlook on the web, Mac, Mobile)
 
-Covers what the VBA macro can't: **New Outlook for Windows**, plus Outlook on
-the web and Outlook Mobile as a bonus, since they all share this add-in
-platform. **Requires an Exchange/Microsoft 365-backed mailbox** — it will not
+Covers every Outlook client: **Classic and New Outlook for Windows**, Outlook on
+the web, Mac and Mobile, since they all share this add-in platform. **Requires an Exchange/Microsoft 365-backed mailbox** — it will not
 load on a plain IMAP/POP account (confirmed for `oded@humalign.ai` via its
 `*.mail.protection.outlook.com` MX record).
 
@@ -250,7 +237,7 @@ even if the network call fails, guarded by a 4-second safety timeout.
 ### Why `api/addin-commands.js` is a function, not a static file
 
 Real Outlook clients fetch this script over the open internet — unlike the
-VBA macro (never leaves your PC) or the Gmail extension (its key lives in
+Gmail extension (its key lives in
 `chrome.storage.sync`, entered via the popup, never in code), anything this
 serves is effectively public; anyone can view-source it. So it can't embed
 `SHARED_SECRET`. Instead it's generated per-request with a separate,
@@ -278,18 +265,12 @@ export data, or snooze/unsnooze anything, since those still require
   reliably complete before Outlook proceeds. If tracking seems to
   intermittently miss sends from New Outlook specifically (but Classic/Gmail
   are fine), this event's timing behavior is the first place to look.
-- **The add-in also runs inside Classic Outlook, so Classic sends are
-  registered twice.** The manifest's JS-runtime override is what makes the
-  add-in work in Classic, and an admin-deployed add-in applies to the whole
-  mailbox, so every Classic send is tracked by both the VBA macro and the
-  add-in. (An earlier version of this note claimed otherwise; the dashboard
-  proved it wrong — each duplicate pair is one `2026…` macro id plus one
-  `addin-…` id.) `api/register.js` collapses them: registrations for the same
-  subject and the same recipient addresses within 10 seconds are treated as
-  one message, claimed atomically with `SET NX`, and the surviving row picks
-  up the real account if the macro reported `(default account)`. The sent
-  email carries two pixels; only the first-registered one is a real row, the
-  other points at an id that was never stored and is ignored.
+- **While the macro was still installed, Classic sends were registered twice**
+  (macro + add-in). `api/register.js` still collapses such pairs: registrations for
+  the same subject and the same recipients (matched by display name, since the
+  macro could report an internal Exchange path instead of an email address) within
+  10 seconds count as one message. It's harmless now and protects you if the macro
+  is ever re-enabled.
 - `SendMode="PromptUser"` was chosen deliberately: if the add-in fails to
   load at all, Outlook asks once whether to send anyway rather than silently
   blocking — consistent with this project's "never block the actual send"
@@ -310,7 +291,7 @@ export data, or snooze/unsnooze anything, since those still require
   on delivery and looks like a real client.
 - **Gmail recipients**: Google caches the proxied pixel, so re-opens undercount.
   "Opened many times" is most reliable when the recipient is on Outlook/Apple Mail.
-- **Plain-text emails** can't carry a pixel (the macro upgrades them to HTML).
+- **Plain-text emails** can't carry a pixel.
 - **Multi-recipient sends are tracked in aggregate, not per-recipient** — with
   one shared pixel per email, "opened" means *someone* on the recipient list
   opened it, not which one. True per-recipient attribution would require
@@ -324,3 +305,10 @@ export data, or snooze/unsnooze anything, since those still require
 Vercel Hobby: 100 GB-hrs/mo of function time. Upstash free: 10k commands/day
 (~a few Redis ops per open). Resend free: 100 emails/day, 3k/month. All far above
 one person's send volume.
+
+## Retiring the VBA macro
+
+The add-in registered every Outlook send over a two-week check (88 add-in rows, no
+macro-only sends), so the macro is redundant. To remove it from Outlook: **Alt+F11 →
+Project1 → Microsoft Outlook Objects → ThisOutlookSession**, select all, delete, save,
+restart Outlook. The old code lives in `alt/outlook-macro/ThisOutlookSession.vba`.

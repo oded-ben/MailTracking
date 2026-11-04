@@ -43,7 +43,7 @@ export default async function handler(req, res) {
   const lastSeen = Object.fromEntries(SOURCES.map((s) => [s, 0]));
   for (const m of rows) {
     const s = sourceOf(m.id);
-    lastSeen[s] = Math.max(lastSeen[s], m.createdAt || 0);
+    if (s in lastSeen) lastSeen[s] = Math.max(lastSeen[s], m.createdAt || 0);
   }
   await Promise.all(
     SOURCES.map(async (s) => {
