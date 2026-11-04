@@ -1,5 +1,5 @@
 // GET /o/<id>.gif  — logs the open, fires alerts, always returns the pixel.
-import { redis, GIF, TTL, cfg, notify, fmt, header, securityHeaders, classifyUA } from "../lib/tracker.js";
+import { redis, GIF, TTL, cfg, notify, fmt, header, securityHeaders, classifyUA, alertsAllowed } from "../lib/tracker.js";
 
 export default async function handler(req, res) {
   securityHeaders(res);
@@ -75,5 +75,7 @@ async function track(id, userAgent) {
   }
 
   await r.set(key, m, { ex: TTL });
+  // Silent mode (Outlook switch OFF): the open above is recorded, the emails are not sent.
+  if (alerts.length && !(await alertsAllowed(m.id || id))) return;
   for (const a of alerts) await notify(a.subject, a.text, [m.account]);
 }

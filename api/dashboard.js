@@ -187,7 +187,7 @@ export default async function handler(req, res) {
       `<div class="controls"><input type="search" id="q" placeholder="Search subject / account / recipient / status…">` +
       `<button class="bulk" id="bulkdel" disabled>Delete selected (0)</button>` +
       `<button class="bulk toggle ${outlookOn ? "on" : "off"}" id="outlooktoggle" data-on="${outlookOn ? 1 : 0}" ` +
-      `title="${outlookOn ? "Outlook sends are tracked. Click to stop tracking." : "Outlook sends are NOT tracked. Click to resume."}">` +
+      `title="${outlookOn ? "Outlook sends are tracked. Click to stop tracking." : "Outlook tracking is OFF: new sends are not tracked, and alert emails for earlier Outlook sends are silenced (opens are still recorded). Click to resume."}">` +
       `Outlook tracking: ${outlookOn ? "ON" : "OFF"}</button>` +
       `<a href="/api/export">Export CSV</a><a href="/logout">Log out</a></div>` +
       `<div class="table-wrap"><table id="tbl"><thead><tr>` +
