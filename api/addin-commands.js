@@ -82,7 +82,7 @@ function onMessageSendHandler(event) {
     // quickly, tracking proceeds as normal.
     try {
       var sx = new XMLHttpRequest();
-      sx.open("GET", BASE + "/api/addin-status", true);
+      sx.open("GET", BASE + "/api/addin-switch", true);
       sx.timeout = 1500;
       sx.onload = function () {
         try {

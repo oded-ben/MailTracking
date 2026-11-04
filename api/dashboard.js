@@ -255,7 +255,7 @@ function clientScript() {
       const turnOn = outlookToggle.dataset.on !== '1';
       outlookToggle.disabled = true;
       try {
-        const res = await fetch('/api/addin-toggle', {
+        const res = await fetch('/api/addin-switch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ enabled: turnOn }),

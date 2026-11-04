@@ -40,8 +40,7 @@ api/pixel.js       GET  /o/<id>.gif   log open + alerts, return the pixel
 api/register.js    POST /register     called by the Outlook add-in / Gmail extension
 api/dashboard.js   GET  /dashboard    searchable/sortable table, snooze, CSV export, per-source health banner
 api/important.js   POST /api/important  star a row: extra not-opened reminders at 3 and 7 days
-api/addin-status.js GET /api/addin-status  is Outlook tracking on? (asked by the add-in on every send)
-api/addin-toggle.js POST /api/addin-toggle  dashboard on/off switch for Outlook tracking
+api/addin-switch.js GET/POST /api/addin-switch  Outlook tracking on/off (add-in reads it on every send; dashboard button flips it)
 api/delete.js      POST /api/delete  permanently remove tracked emails (dashboard bulk delete)
 api/snooze.js      POST /api/snooze   stop the "not opened" nudge for one message
 api/export.js      GET  /api/export   every tracked message as a CSV download
@@ -312,7 +311,7 @@ one person's send volume.
 
 The dashboard has an **Outlook tracking: ON / OFF** button next to Export CSV. While it
 is OFF the add-in adds no pixel and registers nothing, so mail you send is simply not
-tracked; click it again to resume. The add-in checks `/api/addin-status` on every send
+tracked; click it again to resume. The add-in checks `/api/addin-switch` on every send
 (in parallel with reading the message, so no extra wait). If that check fails or times
 out, tracking stays ON, and sending is never blocked either way. The switch only covers
 the Outlook add-in; Gmail is switched off in `chrome://extensions`. The dashboard health
@@ -324,3 +323,5 @@ The add-in registered every Outlook send over a two-week check (88 add-in rows, 
 macro-only sends), so the macro is redundant. To remove it from Outlook: **Alt+F11 →
 Project1 → Microsoft Outlook Objects → ThisOutlookSession**, select all, delete, save,
 restart Outlook. The old code lives in `alt/outlook-macro/ThisOutlookSession.vba`.
+
+> **Vercel Hobby limit:** a deployment may contain at most 12 serverless functions (every file in `api/`). The project is at that limit, so new endpoints should be folded into existing files.
