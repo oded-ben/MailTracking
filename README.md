@@ -314,7 +314,10 @@ is OFF the add-in adds no pixel and registers nothing, so mail you send is simpl
 tracked; click it again to resume. The add-in checks `/api/addin-switch` on every send
 (in parallel with reading the message, so no extra wait). If that check fails or times
 out, tracking stays ON, and sending is never blocked either way. The switch only covers
-the Outlook add-in; Gmail is switched off in `chrome://extensions`. The dashboard health
+the Outlook add-in; Gmail is switched off in `chrome://extensions`. `/register` also refuses Outlook registrations while the switch is OFF, because Outlook
+caches the add-in script and an out-of-date copy never asks: a message sent that way may
+still carry an invisible pixel, but it matches nothing, so no row and no alert. Restart
+Outlook to get the current script, which adds no pixel at all. The dashboard health
 banner doesn't warn about a silent add-in while the switch is OFF.
 
 ## Retiring the VBA macro

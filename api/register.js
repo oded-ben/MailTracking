@@ -4,7 +4,7 @@
 // commands.js is served publicly, so its key is deliberately low-privilege:
 // leaking it only allows creating junk register entries, nothing else).
 import crypto from "node:crypto";
-import { redis, TTL, safeEqual, securityHeaders, sourceOf } from "../lib/tracker.js";
+import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled } from "../lib/tracker.js";
 
 // Truncate (never reject) so an oversized payload can't bloat storage, while
 // a legitimately long subject/recipient list still gets through unharmed.
@@ -91,6 +91,15 @@ export default async function handler(req, res) {
     }
   }
   if (!b || !b.id || typeof b.id !== "string") return res.status(400).json({ error: "missing id" });
+
+  // Outlook master switch (dashboard button). Enforced here as well as in the
+  // add-in itself, because Outlook caches the add-in script and an out-of-date
+  // copy never asks. With the switch off, Outlook-originated registrations
+  // are dropped, so the pixel in that email matches nothing: no row, no alert.
+  // Gmail (its own switch is chrome://extensions) is unaffected.
+  if (sourceOf(b.id) !== "gmail" && !(await isAddinEnabled())) {
+    return res.status(200).json({ ok: true, disabled: true });
+  }
 
   const rec = {
     id: cap(b.id, 200),
