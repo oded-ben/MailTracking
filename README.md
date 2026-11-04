@@ -40,6 +40,8 @@ api/pixel.js       GET  /o/<id>.gif   log open + alerts, return the pixel
 api/register.js    POST /register     called by the Outlook add-in / Gmail extension
 api/dashboard.js   GET  /dashboard    searchable/sortable table, snooze, CSV export, per-source health banner
 api/important.js   POST /api/important  star a row: extra not-opened reminders at 3 and 7 days
+api/addin-status.js GET /api/addin-status  is Outlook tracking on? (asked by the add-in on every send)
+api/addin-toggle.js POST /api/addin-toggle  dashboard on/off switch for Outlook tracking
 api/delete.js      POST /api/delete  permanently remove tracked emails (dashboard bulk delete)
 api/snooze.js      POST /api/snooze   stop the "not opened" nudge for one message
 api/export.js      GET  /api/export   every tracked message as a CSV download
@@ -305,6 +307,16 @@ export data, or snooze/unsnooze anything, since those still require
 Vercel Hobby: 100 GB-hrs/mo of function time. Upstash free: 10k commands/day
 (~a few Redis ops per open). Resend free: 100 emails/day, 3k/month. All far above
 one person's send volume.
+
+## Turning Outlook tracking on and off
+
+The dashboard has an **Outlook tracking: ON / OFF** button next to Export CSV. While it
+is OFF the add-in adds no pixel and registers nothing, so mail you send is simply not
+tracked; click it again to resume. The add-in checks `/api/addin-status` on every send
+(in parallel with reading the message, so no extra wait). If that check fails or times
+out, tracking stays ON, and sending is never blocked either way. The switch only covers
+the Outlook add-in; Gmail is switched off in `chrome://extensions`. The dashboard health
+banner doesn't warn about a silent add-in while the switch is OFF.
 
 ## Retiring the VBA macro
 

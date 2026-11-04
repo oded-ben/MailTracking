@@ -2,7 +2,7 @@
 // per-row snooze button that stops the "not opened" nudge for messages you
 // don't expect (or care about) a reply to. Requires signing in at /login -
 // no secret sits in this URL, so it's safe to bookmark.
-import { redis, cfg, fmt, hasValidSession, securityHeaders, sourceOf, SOURCES } from "../lib/tracker.js";
+import { redis, cfg, fmt, hasValidSession, securityHeaders, sourceOf, SOURCES, isAddinEnabled } from "../lib/tracker.js";
 
 const MAX_ROWS = 500;
 
@@ -64,7 +64,9 @@ export default async function handler(req, res) {
     return `${Math.round(mins / 1440)} days ago`;
   };
   const staleMs = c.STALE_DAYS * 86400000;
-  const stale = SOURCES.filter((s) => Date.now() - lastSeen[s] > staleMs);
+  const outlookOn = await isAddinEnabled();
+  // A deliberately switched-off Outlook add-in is not "silent", don't warn about it.
+  const stale = SOURCES.filter((s) => Date.now() - lastSeen[s] > staleMs && !(s === "addin" && !outlookOn));
   const health =
     `<div class="health${stale.length ? " warn" : ""}">` +
     (stale.length
@@ -153,6 +155,9 @@ export default async function handler(req, res) {
         button.star{font:inherit;padding:3px 8px;cursor:pointer;background:none;border:1px solid #bbb;border-radius:3px;color:#888}
         button.star.on{color:#d49a00;border-color:#d49a00}
         button.bulk:disabled{color:#999;cursor:default}
+        button.toggle{font-weight:600;border-radius:4px}
+        button.toggle.on{color:#245c24;border:1px solid #b9d9b9;background:#eef6ee}
+        button.toggle.off{color:#fff;border:1px solid #a30000;background:#a30000}
         td.selcell,th.selcell{width:1%;text-align:center;cursor:default}
         #tbl tbody tr[data-id]{cursor:pointer}
         tr.detail td{background:#fafafa;cursor:default}
@@ -181,6 +186,9 @@ export default async function handler(req, res) {
       `</div>` +
       `<div class="controls"><input type="search" id="q" placeholder="Search subject / account / recipient / status…">` +
       `<button class="bulk" id="bulkdel" disabled>Delete selected (0)</button>` +
+      `<button class="bulk toggle ${outlookOn ? "on" : "off"}" id="outlooktoggle" data-on="${outlookOn ? 1 : 0}" ` +
+      `title="${outlookOn ? "Outlook sends are tracked. Click to stop tracking." : "Outlook sends are NOT tracked. Click to resume."}">` +
+      `Outlook tracking: ${outlookOn ? "ON" : "OFF"}</button>` +
       `<a href="/api/export">Export CSV</a><a href="/logout">Log out</a></div>` +
       `<div class="table-wrap"><table id="tbl"><thead><tr>` +
       `<th class="selcell"><input type="checkbox" id="selall" aria-label="Select all shown"></th>` +
@@ -241,6 +249,21 @@ function clientScript() {
       selAll.checked = shown.length > 0 && n === shown.length;
       selAll.indeterminate = n > 0 && n < shown.length;
     }
+
+    const outlookToggle = document.getElementById('outlooktoggle');
+    outlookToggle.addEventListener('click', async () => {
+      const turnOn = outlookToggle.dataset.on !== '1';
+      outlookToggle.disabled = true;
+      try {
+        const res = await fetch('/api/addin-toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: turnOn }),
+        });
+        if (res.ok) location.reload();
+        else { alert('Failed to update.'); outlookToggle.disabled = false; }
+      } catch (err) { alert('Network error.'); outlookToggle.disabled = false; }
+    });
 
     selAll.addEventListener('change', () => {
       tbody.querySelectorAll('tr[data-id]').forEach((tr) => {

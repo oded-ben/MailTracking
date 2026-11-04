@@ -52,7 +52,8 @@ function onMessageSendHandler(event) {
     var toList = [];
     var ccList = [];
     var bodyHtml = "";
-    var pending = 4;
+    var enabled = true;
+    var pending = 5;
 
     function fetched() {
       pending--;
@@ -76,7 +77,32 @@ function onMessageSendHandler(event) {
       fetched();
     });
 
+    // Master switch (dashboard "Outlook tracking" button). Fetched in parallel
+    // with the four reads above so it adds no waiting; if it can't be reached
+    // quickly, tracking proceeds as normal.
+    try {
+      var sx = new XMLHttpRequest();
+      sx.open("GET", BASE + "/api/addin-status", true);
+      sx.timeout = 1500;
+      sx.onload = function () {
+        try {
+          if (JSON.parse(sx.responseText).enabled === false) enabled = false;
+        } catch (e) {}
+        fetched();
+      };
+      sx.onerror = function () { fetched(); };
+      sx.ontimeout = function () { fetched(); };
+      sx.send();
+    } catch (e) {
+      fetched();
+    }
+
     function proceed() {
+      if (!enabled) {
+        clearTimeout(safety);
+        finish('tracking-off');
+        return;
+      }
       try {
         // Bcc intentionally excluded - same rule as the VBA macro and the
         // Gmail extension: Bcc's whole point is recipients don't see each
