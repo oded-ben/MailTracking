@@ -36,6 +36,10 @@ var KEY = ${JSON.stringify(key)};
 function onMessageSendHandler(event) {
   var item = Office.context.mailbox.item;
   var done = false;
+  // Time budget: everything below must finish inside SAFETY_MS, or the send
+  // goes out before /register has saved the row and the pixel matches nothing.
+  var SAFETY_MS = 2500;
+  var started = Date.now();
   function finish(why) {
     if (done) return;
     done = true;
@@ -45,7 +49,7 @@ function onMessageSendHandler(event) {
   // too close to (or past) Outlook's own patience threshold to matter.
   var safety = setTimeout(function () {
     finish('safety-timeout');
-  }, 2500);
+  }, SAFETY_MS);
 
   try {
     var subject = "(no subject)";
@@ -83,7 +87,9 @@ function onMessageSendHandler(event) {
     try {
       var sx = new XMLHttpRequest();
       sx.open("GET", BASE + "/api/addin-switch", true);
-      sx.timeout = 1500;
+      // Short: a slow answer just means tracking stays on (the server-side
+      // switch check in /register still applies).
+      sx.timeout = 800;
       sx.onload = function () {
         try {
           if (JSON.parse(sx.responseText).enabled === false) enabled = false;
@@ -143,7 +149,10 @@ function onMessageSendHandler(event) {
           xhr.open("POST", BASE + "/register", true);
           xhr.setRequestHeader("Content-Type", "application/json");
           xhr.setRequestHeader("X-Track-Key", KEY);
-          xhr.timeout = 2000;
+          // Whatever is left of the budget, minus a margin for the callbacks.
+          // Was a fixed 2s, which with the 1.5s switch check could run past
+          // the 2.5s safety net.
+          xhr.timeout = Math.max(300, SAFETY_MS - 200 - (Date.now() - started));
           xhr.onloadend = function () { joined('register-loadend-' + xhr.status); };
           xhr.onerror = function () { joined('register-error'); };
           xhr.ontimeout = function () { joined('register-timeout'); };
