@@ -32,7 +32,17 @@ async function track(id, userAgent) {
 
   // Silent mode (Outlook switch OFF): the open above is recorded, the emails are not sent.
   if (alerts.length && !(await alertsAllowed(m.id || id))) return;
-  for (const a of alerts) await notify(a.subject, a.text, [m.account]);
+  for (const a of alerts) {
+    const ok = await notify(a.subject, a.text, [m.account]);
+    // The flag was set when the hit was recorded. If the email didn't go out,
+    // clear it again so the next human open retries the alert.
+    if (!ok && a.flag) {
+      await updateMsg(id, (fresh) => {
+        if (!fresh[a.flag]) return false;
+        fresh[a.flag] = false;
+      });
+    }
+  }
 }
 
 // Appends this hit to m.opens and sets the notified* flags. Returns the alert
@@ -58,6 +68,7 @@ function recordHit(m, userAgent, c) {
   if (!isBot && !m.notifiedFirst && human.length >= 1) {
     m.notifiedFirst = true;
     alerts.push({
+      flag: "notifiedFirst",
       subject: `Opened: ${m.subject}`,
       text:
         header(m) +
@@ -70,6 +81,7 @@ function recordHit(m, userAgent, c) {
     if (!m.notifiedBurst && recent >= c.BURST_COUNT) {
       m.notifiedBurst = true;
       alerts.push({
+        flag: "notifiedBurst",
         subject: `Opened ${recent}x: ${m.subject}`,
         text:
           header(m) +
