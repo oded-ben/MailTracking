@@ -7,9 +7,9 @@
 // (secret stored in chrome.storage.sync, entered via its popup), whatever
 // this responds with is effectively public: anyone can view-source it.
 // That's why it uses ADDIN_KEY, a separate, deliberately low-privilege key
-// from SHARED_SECRET - if it leaks, the only thing it can do is create junk
+// from the other secrets - if it leaks, the only thing it can do is create junk
 // /register entries. It cannot read the dashboard, export data, or
-// snooze/unsnooze anything; those still require SHARED_SECRET, which is
+// snooze/unsnooze anything; those need the dashboard session or ADMIN_KEY,
 // never embedded in anything publicly servable.
 import { securityHeaders } from "../lib/tracker.js";
 

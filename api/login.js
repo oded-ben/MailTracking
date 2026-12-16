@@ -8,6 +8,8 @@ import {
   hasValidSession,
   clientIp,
   rateLimit,
+  readJsonBody,
+  secret,
 } from "../lib/tracker.js";
 
 // Password guesses allowed per IP per 15 minutes (successful sign-ins count too;
@@ -33,17 +35,10 @@ export default async function handler(req, res) {
     return res.status(429).json({ ok: false, error: "Too many attempts. Try again in 15 minutes." });
   }
 
-  let b = req.body;
-  if (typeof b === "string") {
-    try {
-      b = JSON.parse(b);
-    } catch {
-      b = {};
-    }
-  }
+  const b = readJsonBody(req);
   const password = String((b && b.password) || "");
 
-  if (!safeEqual(password, process.env.SHARED_SECRET || "")) {
+  if (!safeEqual(password, secret("DASHBOARD_PASSWORD"))) {
     console.warn("[login] rejected: wrong password", { ip: req.headers["x-forwarded-for"] });
     return res.status(401).json({ ok: false, error: "Wrong password." });
   }

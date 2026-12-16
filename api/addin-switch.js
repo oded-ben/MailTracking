@@ -5,7 +5,7 @@
 //            the dashboard's session cookie, or the X-Track-Key header.
 // (One file for both because the Vercel Hobby plan caps a deployment at 12
 // serverless functions.)
-import { isAddinEnabled, setAddinEnabled, safeEqual, securityHeaders, hasValidSession } from "../lib/tracker.js";
+import { isAddinEnabled, setAddinEnabled, securityHeaders, requireAdmin, readJsonBody } from "../lib/tracker.js";
 
 export default async function handler(req, res) {
   securityHeaders(res);
@@ -16,20 +16,9 @@ export default async function handler(req, res) {
   }
   if (req.method !== "POST") return res.status(405).json({ error: "GET or POST only" });
 
-  const viaKey = safeEqual(req.headers["x-track-key"] || "", process.env.SHARED_SECRET || "");
-  if (!viaKey && !hasValidSession(req)) {
-    console.warn("[addin-switch] rejected: no valid session or key", { ip: req.headers["x-forwarded-for"] });
-    return res.status(403).json({ error: "forbidden" });
-  }
+  if (!requireAdmin(req, res, "addin-switch")) return;
 
-  let b = req.body;
-  if (typeof b === "string") {
-    try {
-      b = JSON.parse(b);
-    } catch {
-      b = null;
-    }
-  }
+  const b = readJsonBody(req);
   if (!b || typeof b.enabled !== "boolean") return res.status(400).json({ error: "enabled must be true or false" });
 
   await setAddinEnabled(b.enabled);

@@ -1,10 +1,10 @@
 // POST /register  — called by the Outlook macro, the Gmail extension, or the
-// Office Add-in on send. Header: X-Track-Key, either SHARED_SECRET (macro,
-// extension - kept reasonably private) or ADDIN_KEY (the Office Add-in's
+// Office Add-in on send. Header: X-Track-Key, either GMAIL_KEY (extension -
+// kept reasonably private) or ADDIN_KEY (the Office Add-in's
 // commands.js is served publicly, so its key is deliberately low-privilege:
 // leaking it only allows creating junk register entries, nothing else).
 import crypto from "node:crypto";
-import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled, clientIp, rateLimit, updateMsg } from "../lib/tracker.js";
+import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled, clientIp, rateLimit, updateMsg, readJsonBody } from "../lib/tracker.js";
 
 // Truncate (never reject) so an oversized payload can't bloat storage, while
 // a legitimately long subject/recipient list still gets through unharmed.
@@ -87,27 +87,25 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: "too many requests" });
   }
   const key = req.headers["x-track-key"] || "";
-  const viaShared = safeEqual(key, process.env.SHARED_SECRET || "");
-  const viaAddin = !viaShared && safeEqual(key, process.env.ADDIN_KEY || "");
-  if (!viaShared && !viaAddin) {
+  // Each key may only create its own tracker's ids, so a leaked key can't
+  // pose as the other tracker. (Before GMAIL_KEY is set, the old
+  // SHARED_SECRET stands in for it and keeps its old any-id behaviour.)
+  const viaGmail = !!process.env.GMAIL_KEY && safeEqual(key, process.env.GMAIL_KEY);
+  const viaShared = !process.env.GMAIL_KEY && safeEqual(key, process.env.SHARED_SECRET || "");
+  const viaAddin = !viaGmail && !viaShared && safeEqual(key, process.env.ADDIN_KEY || "");
+  if (!viaGmail && !viaShared && !viaAddin) {
     console.warn("[register] rejected: invalid X-Track-Key", { ip: req.headers["x-forwarded-for"] });
     return res.status(403).json({ error: "forbidden" });
   }
 
-  let b = req.body;
-  if (typeof b === "string") {
-    try {
-      b = JSON.parse(b);
-    } catch {
-      b = null;
-    }
-  }
+  const b = readJsonBody(req);
   if (!b || !b.id || typeof b.id !== "string") return res.status(400).json({ error: "missing id" });
   // Ids end up in Redis keys and pixel URLs: allow only a plain, bounded
   // charset. The public ADDIN_KEY may only create add-in ids, so a leaked
   // copy of it can't impersonate the Gmail extension (or the old macro).
   if (!ID_RE.test(b.id)) return res.status(400).json({ error: "invalid id" });
   if (viaAddin && !b.id.startsWith("addin-")) return res.status(403).json({ error: "forbidden" });
+  if (viaGmail && !b.id.startsWith("gmail-")) return res.status(403).json({ error: "forbidden" });
 
   // Outlook master switch (dashboard button). Enforced here as well as in the
   // add-in itself, because Outlook caches the add-in script and an out-of-date

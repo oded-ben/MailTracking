@@ -21,7 +21,8 @@ and intercepts the Send button. This does the same thing, minimally.
 3. **Load unpacked** → select this folder (`alt/gmail-extension`)
 4. Click the extension's icon in the toolbar → enter:
    - **Backend URL**: your Vercel domain, e.g. `https://mail-tracking-chi.vercel.app`
-   - **Shared key**: the same `SHARED_SECRET` the Outlook macro uses
+   - **Shared key**: your `GMAIL_KEY` (or `SHARED_SECRET` on a deployment that
+     hasn't set `GMAIL_KEY` yet)
    → **Save**
 
 That's it — no code edits, the config lives in the extension's own storage
