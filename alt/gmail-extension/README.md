@@ -58,3 +58,10 @@ to this repo.
   recipient's side by design — expect those to show as never opened.
 - Only tracks sends from **this Chrome profile, in this browser**. Doesn't
   cover Gmail's Android/iOS app or other browsers/profiles.
+
+## Backend domain
+
+`manifest.json` only lets the extension talk to
+`https://mail-tracking-chi.vercel.app` (it used to allow every `*.vercel.app`
+site). If your deployment lives elsewhere, change `host_permissions` to your
+domain, then press the reload icon on the extension in `chrome://extensions`.

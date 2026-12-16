@@ -1,4 +1,10 @@
-# Cloudflare Worker version (alternative)
+# Cloudflare Worker version (alternative, unmaintained)
+
+> **Unmaintained.** This port stopped tracking the Vercel version around
+> September 2026. It has none of: sign-in, snooze/star/delete, the Outlook
+> on/off switch, the Office add-in, rate limits, per-job secrets or the
+> concurrency fixes, and still uses a single `SHARED_SECRET`. Treat it as a
+> starting point, not a drop-in replacement.
 
 The main project runs on **Vercel** (see the repo root). This folder is the same
 tracker as a single Cloudflare Worker with Workers KV instead of Upstash — kept in
