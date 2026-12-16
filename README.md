@@ -98,6 +98,7 @@ The repo is already on GitHub, so use the Git integration:
    | `BURST_WINDOW_MIN` / `BURST_COUNT` | default `30` / `3` | no |
    | `IGNORE_FIRST_SECONDS` | default `15` | no |
    | `RETENTION_DAYS` | how long each tracked email is kept (default `180`) | no |
+   | `REGISTER_LIMIT_PER_HOUR` | max `/register` calls per IP per hour (default `200`); sign-in is capped at 10 attempts per IP per 15 min | no |
    | `STALE_DAYS` | dashboard warns when the Outlook add-in or the Gmail extension has registered nothing for this many days (default `7`) | no |
    | `NOTIFY_EVERY_OPEN` | `1` = email on every re-open (noisy) | no |
    | `DIGEST_MODE` | `1` = one daily summary email instead of instant alerts (default `0`) | no |

@@ -4,7 +4,7 @@
 // commands.js is served publicly, so its key is deliberately low-privilege:
 // leaking it only allows creating junk register entries, nothing else).
 import crypto from "node:crypto";
-import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled } from "../lib/tracker.js";
+import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled, clientIp, rateLimit } from "../lib/tracker.js";
 
 // Truncate (never reject) so an oversized payload can't bloat storage, while
 // a legitimately long subject/recipient list still gets through unharmed.
@@ -13,6 +13,8 @@ const cap = (s, n) => String(s ?? "").slice(0, n);
 // add-in / Gmail ids look like "addin-<base36>-<random>"; the retired macro
 // used timestamp-style ids. Anything outside this charset is rejected.
 const ID_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+const REGISTER_LIMIT_PER_HOUR = Math.max(1, Number(process.env.REGISTER_LIMIT_PER_HOUR || 200));
 
 // The same send gets registered more than once, within about a second:
 // the admin-deployed Office Add-in also runs inside Classic Outlook (its
@@ -78,6 +80,12 @@ async function claimOrFindDuplicate(r, rec) {
 export default async function handler(req, res) {
   securityHeaders(res);
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
+  // ADDIN_KEY is public, so cap how fast any one IP can create rows (and,
+  // through their pixels, trigger alert emails). Far above real sending volume.
+  if (!(await rateLimit("register", clientIp(req), REGISTER_LIMIT_PER_HOUR, 3600))) {
+    console.warn("[register] rate limited", { ip: clientIp(req) });
+    return res.status(429).json({ error: "too many requests" });
+  }
   const key = req.headers["x-track-key"] || "";
   const viaShared = safeEqual(key, process.env.SHARED_SECRET || "");
   const viaAddin = !viaShared && safeEqual(key, process.env.ADDIN_KEY || "");
