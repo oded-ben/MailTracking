@@ -1,5 +1,5 @@
 // GET /o/<id>.gif  — logs the open, fires alerts, always returns the pixel.
-import { redis, GIF, TTL, cfg, notify, fmt, header, securityHeaders, classifyUA, alertsAllowed } from "../lib/tracker.js";
+import { GIF, cfg, notify, fmt, header, securityHeaders, classifyUA, alertsAllowed, updateMsg } from "../lib/tracker.js";
 
 export default async function handler(req, res) {
   securityHeaders(res);
@@ -22,11 +22,22 @@ export default async function handler(req, res) {
 async function track(id, userAgent) {
   if (!id) return;
   const c = cfg();
-  const r = redis();
-  const key = `msg:${id}`;
-  const m = await r.get(key);
+  let alerts = [];
+  // Locked read-modify-write: two hits arriving together (e.g. a scanner and
+  // the real open) must not overwrite each other's open or both send "Opened".
+  const m = await updateMsg(id, (m) => {
+    alerts = recordHit(m, userAgent, c);
+  });
   if (!m) return; // unknown id (register failed or expired)
 
+  // Silent mode (Outlook switch OFF): the open above is recorded, the emails are not sent.
+  if (alerts.length && !(await alertsAllowed(m.id || id))) return;
+  for (const a of alerts) await notify(a.subject, a.text, [m.account]);
+}
+
+// Appends this hit to m.opens and sets the notified* flags. Returns the alert
+// emails to send (sent by the caller, after the lock is released).
+function recordHit(m, userAgent, c) {
   const now = Date.now();
   const sinceSend = now - m.createdAt;
 
@@ -74,8 +85,5 @@ async function track(id, userAgent) {
     }
   }
 
-  await r.set(key, m, { ex: TTL });
-  // Silent mode (Outlook switch OFF): the open above is recorded, the emails are not sent.
-  if (alerts.length && !(await alertsAllowed(m.id || id))) return;
-  for (const a of alerts) await notify(a.subject, a.text, [m.account]);
+  return alerts;
 }

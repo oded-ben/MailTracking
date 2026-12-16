@@ -4,7 +4,7 @@
 // commands.js is served publicly, so its key is deliberately low-privilege:
 // leaking it only allows creating junk register entries, nothing else).
 import crypto from "node:crypto";
-import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled, clientIp, rateLimit } from "../lib/tracker.js";
+import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled, clientIp, rateLimit, updateMsg } from "../lib/tracker.js";
 
 // Truncate (never reject) so an oversized payload can't bloat storage, while
 // a legitimately long subject/recipient list still gets through unharmed.
@@ -146,8 +146,10 @@ export default async function handler(req, res) {
     // Whichever got there first survives, so let it pick up the real account.
     const existing = dup.record;
     if (existing && isGenericAccount(existing.account) && !isGenericAccount(rec.account)) {
-      existing.account = rec.account;
-      await r.set(`msg:${existing.id}`, existing, { ex: TTL });
+      await updateMsg(dup.id, (m) => {
+        if (!isGenericAccount(m.account)) return false;
+        m.account = rec.account;
+      });
     }
     // Don't create a second entry - hand back the *existing* message's pixel
     // URL so whichever copy of the email actually goes out still carries a
