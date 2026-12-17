@@ -1,13 +1,8 @@
 node_modules/
 .vercel
-.env
-.env*.local
+.env*
 .dev.vars
 .wrangler/
 *.log
 .DS_Store
-
-.env*
 *.local.vba
-
-.env*

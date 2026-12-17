@@ -88,7 +88,11 @@ The repo is already on GitHub, so use the Git integration:
 
    | name | value | required |
    |---|---|---|
-   | `SHARED_SECRET` | long random string (also goes in the Gmail extension) | yes |
+   | `DASHBOARD_PASSWORD` | your `/login` password | yes |
+   | `SESSION_SECRET` | long random string; signs the login cookie (change it to log out every device) | yes |
+   | `ADMIN_KEY` | long random string; `X-Track-Key` for scripted dashboard actions and `?k=` for a manual `/api/cron` run | yes |
+   | `GMAIL_KEY` | long random string; goes in the Gmail extension, can only register Gmail sends | if using the Gmail extension |
+   | `SHARED_SECRET` | legacy all-in-one secret: any of the four above that is unset falls back to it. Remove once they are all set | no |
    | `RESEND_API_KEY` | from step 1 | yes |
    | `NOTIFY_TO` | where alerts are sent | yes |
    | `CRON_SECRET` | long random string (Vercel sends it to `/api/cron`) | recommended |
@@ -103,7 +107,7 @@ The repo is already on GitHub, so use the Git integration:
    | `NOTIFY_EVERY_OPEN` | `1` = email on every re-open (noisy) | no |
    | `DIGEST_MODE` | `1` = one daily summary email instead of instant alerts (default `0`) | no |
    | `NOTIFY_SENDER_TOO` | `1` = also cc the sending account on instant alerts (default `0`) | no |
-   | `ADDIN_KEY` | long random string, separate from `SHARED_SECRET` — only needed for the Office Add-in (New Outlook/web/Mac/Mobile) | only if using the Office Add-in |
+   | `ADDIN_KEY` | long random string, separate from the others — only needed for the Office Add-in (New Outlook/web/Mac/Mobile) | only if using the Office Add-in |
 
 5. **Deployments → Redeploy** so the new env vars take effect.
 6. Note your domain, e.g. `https://mailtracking-xxxx.vercel.app`.
@@ -114,8 +118,8 @@ The repo is already on GitHub, so use the Git integration:
 ### 3. Smoke-test
 
 - `https://<domain>/o/test.gif` → a blank 1x1 image (200)
-- `https://<domain>/login` → a sign-in form; the password is your `SHARED_SECRET` (see "Signing in" below)
-- `https://<domain>/api/cron?k=<SHARED_SECRET>` → `{"ok":true,"candidates":0,"sent":0}`
+- `https://<domain>/login` → a sign-in form; the password is your `DASHBOARD_PASSWORD` (see "Signing in" below)
+- `https://<domain>/api/cron?k=<ADMIN_KEY>` → `{"ok":true,"candidates":0,"sent":0}`
 
 ### 4. Outlook add-in (adds the pixel)
 
@@ -135,7 +139,7 @@ plus a row on `/dashboard`.
 `vercel.json` runs the sweep once a day (`0 9 * * *`). **Vercel Hobby rejects the
 entire deploy** if a cron is scheduled more than once/day — this isn't a soft
 throttle, the build fails outright. Upgrade to Pro to run it hourly instead. Either
-way you can hit `/api/cron?k=<SHARED_SECRET>` manually any time, and the
+way you can hit `/api/cron?k=<ADMIN_KEY>` manually any time, and the
 first-open / burst alerts are real-time regardless (they fire from the pixel, not
 the cron) — only the "not opened" nudge (and digest sending) is affected by the
 schedule.
@@ -172,20 +176,37 @@ real sending domain in Resend (removes the one-recipient restriction entirely).
 
 On the dashboard, **click a row** to expand its full pixel-hit history (time, whether it
 counted, which client, raw User-Agent). Tick the checkbox on the left of any rows (the header box selects all shown) and press
-**Delete selected** to remove them permanently (handy for test sends and duplicates); **Snooze** only silences the not-opened nudge for that row (it also leaves it out of the digest). The **\☆ star** marks a row Important: if it is still unopened you get extra reminders at 3 and 7 days, not just the one at 24 h. Every Sunday the daily cron also emails you a CSV backup of the whole table (`/api/cron?k=SECRET&backup=1` sends one on demand). Records are kept
+**Delete selected** to remove them permanently (handy for test sends and duplicates); **Snooze** only silences the not-opened nudge for that row (it also leaves it out of the digest). The **\☆ star** marks a row Important: if it is still unopened you get extra reminders at 3 and 7 days, not just the one at 24 h. Every Sunday the daily cron also emails you a CSV backup of the whole table (`/api/cron?k=<ADMIN_KEY>&backup=1` sends one on demand). Records are kept
 `RETENTION_DAYS` (180) days, and the daily not-opened sweep only looks at the past week
 so its cost stays flat as history grows.
 
 `/dashboard` and `/api/export` require signing in at **`/login`** — the password
-is your `SHARED_SECRET`. On success you get a signed, HttpOnly session cookie
+is your `DASHBOARD_PASSWORD`. On success you get a signed, HttpOnly session cookie
 (30 days) instead of a secret sitting in the URL, so `/dashboard` is now safe to
 bookmark, share a screenshot of by accident, or leave in browser history.
 **Log out** on the dashboard clears it. There's no separate user database or
-password to manage — the cookie is just an expiry timestamp signed with the
-`SHARED_SECRET` you already have, verified on every request; nothing is stored
-server-side. `/api/snooze` accepts either that session (the dashboard's own
-calls use it automatically) or the original `X-Track-Key: SHARED_SECRET` header,
-kept as an escape hatch for calling it outside the browser.
+password to manage — the cookie is just an expiry timestamp signed with
+`SESSION_SECRET`, verified on every request; nothing is stored server-side.
+Changing `SESSION_SECRET` signs out every browser. Snooze, star, delete and the
+Outlook switch accept either that session (the dashboard's own calls use it
+automatically) or an `X-Track-Key: <ADMIN_KEY>` header, kept as an escape hatch
+for calling them outside the browser. Sign-in is limited to 10 attempts per IP
+per 15 minutes.
+
+### Moving off `SHARED_SECRET`
+
+Older deployments used one `SHARED_SECRET` for all of the above. It still works
+as a fallback, so nothing breaks on deploy. To split it:
+
+1. In Vercel, add `DASHBOARD_PASSWORD`, `SESSION_SECRET`, `ADMIN_KEY` and
+   `GMAIL_KEY` (each a different long random string), then redeploy.
+2. In the Gmail extension's popup, replace the key with `GMAIL_KEY` and save.
+   Once `GMAIL_KEY` is set, the old `SHARED_SECRET` can no longer register sends.
+3. Sign in again at `/login` with `DASHBOARD_PASSWORD` (the new
+   `SESSION_SECRET` signs out existing sessions).
+4. Update anything that calls `/api/cron?k=` or sends `X-Track-Key` to an admin
+   endpoint to use `ADMIN_KEY`.
+5. Delete `SHARED_SECRET` from Vercel and redeploy.
 
 ## Dashboard: search, sort, snooze, export
 
@@ -242,17 +263,18 @@ Real Outlook clients fetch this script over the open internet — unlike the
 Gmail extension (its key lives in
 `chrome.storage.sync`, entered via the popup, never in code), anything this
 serves is effectively public; anyone can view-source it. So it can't embed
-`SHARED_SECRET`. Instead it's generated per-request with a separate,
+any of the private secrets. Instead it's generated per-request with a separate,
 deliberately low-privilege `ADDIN_KEY` — if that leaks, the only thing it
 enables is creating junk `/register` entries; it cannot read the dashboard,
-export data, or snooze/unsnooze anything, since those still require
-`SHARED_SECRET`, which is never embedded in anything publicly servable.
-`api/register.js` accepts either key.
+export data, or snooze/unsnooze anything, since those still require the
+dashboard session or `ADMIN_KEY`, never embedded in anything publicly servable.
+`api/register.js` accepts `ADDIN_KEY` for `addin-` ids only and `GMAIL_KEY` for
+`gmail-` ids only.
 
 ### Setup
 
 1. Add the env var: `ADDIN_KEY` — a long random string, separate from
-   `SHARED_SECRET` (already generated and set for this deployment).
+   the other secrets (already generated and set for this deployment).
 2. Sideload the manifest for your mailbox: **Outlook on the web → Settings
    (gear icon) → General → Manage add-ins → My add-ins → Add a custom add-in
    → Add from URL** → paste `https://<domain>/outlook-addin/manifest.xml`.

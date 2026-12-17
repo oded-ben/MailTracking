@@ -36,7 +36,7 @@ jobs:
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Check JavaScript syntax
         run: |
@@ -59,7 +59,6 @@ jobs:
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          # mock.module (used to fake Redis) needs Node 22.3+.
           node-version: 22
 
       - run: npm ci
@@ -76,7 +75,7 @@ jobs:
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: 20
+          node-version: 22
 
       # Job-level `if:` can't reference secrets directly, so gate individual
       # steps on a plain step output instead - skips cleanly (not a failure)

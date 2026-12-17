@@ -8,6 +8,8 @@ import {
   hasValidSession,
   clientIp,
   rateLimit,
+  readJsonBody,
+  secret,
 } from "../lib/tracker.js";
 
 // Password guesses allowed per IP per 15 minutes (successful sign-ins count too;
@@ -15,7 +17,7 @@ import {
 const LOGIN_ATTEMPTS_PER_15_MIN = 10;
 
 export default async function handler(req, res) {
-  securityHeaders(res, { noStore: true });
+  securityHeaders(res, { noStore: true, html: true });
 
   if (req.method === "GET") {
     if (hasValidSession(req)) {
@@ -33,17 +35,10 @@ export default async function handler(req, res) {
     return res.status(429).json({ ok: false, error: "Too many attempts. Try again in 15 minutes." });
   }
 
-  let b = req.body;
-  if (typeof b === "string") {
-    try {
-      b = JSON.parse(b);
-    } catch {
-      b = {};
-    }
-  }
+  const b = readJsonBody(req);
   const password = String((b && b.password) || "");
 
-  if (!safeEqual(password, process.env.SHARED_SECRET || "")) {
+  if (!safeEqual(password, secret("DASHBOARD_PASSWORD"))) {
     console.warn("[login] rejected: wrong password", { ip: req.headers["x-forwarded-for"] });
     return res.status(401).json({ ok: false, error: "Wrong password." });
   }
@@ -71,25 +66,5 @@ function loginPage() {
   <button type="submit">Sign in</button>
   <div id="err"></div>
 </form>
-<script>
-  var f = document.getElementById('f');
-  var p = document.getElementById('p');
-  var err = document.getElementById('err');
-  f.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    err.textContent = '';
-    try {
-      var res = await fetch('/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: p.value }),
-      });
-      var data = await res.json();
-      if (data.ok) location.href = '/dashboard';
-      else { err.textContent = data.error || 'Sign-in failed.'; p.value = ''; p.focus(); }
-    } catch (e) {
-      err.textContent = 'Network error.';
-    }
-  });
-</script>`;
+<script src="/login.js" defer></script>`;
 }

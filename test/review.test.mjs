@@ -112,3 +112,30 @@ test("fix 5: digest keeps queued events when sending fails", async () => {
   assert.equal(store.get("digest:queue").length, 0);
   delete process.env.DIGEST_MODE;
 });
+
+test("secrets: new per-job secrets replace SHARED_SECRET once set", async () => {
+  const snooze = (await import("../api/snooze.js")).default;
+  // Not set yet: SHARED_SECRET still works everywhere (no behaviour change on deploy).
+  assert.equal((await call(login, { method: "POST", headers: { ip: "6.6.6.1" }, body: { password: "shared" } })).code, 200);
+  Object.assign(process.env, { DASHBOARD_PASSWORD: "pw", ADMIN_KEY: "admin", GMAIL_KEY: "gk", SESSION_SECRET: "sess" });
+  try {
+    assert.equal((await call(login, { method: "POST", headers: { ip: "6.6.6.2" }, body: { password: "shared" } })).code, 401);
+    const ok = await call(login, { method: "POST", headers: { ip: "6.6.6.3" }, body: { password: "pw" } });
+    assert.equal(ok.code, 200);
+    // Admin endpoints: old key refused, ADMIN_KEY accepted.
+    await reg("gmail-sec-1", "gk", { ip: "6.6.6.4" });
+    assert.equal((await call(snooze, { method: "POST", headers: { "x-track-key": "shared" }, body: { id: "gmail-sec-1", snoozed: true } })).code, 403);
+    assert.equal((await call(snooze, { method: "POST", headers: { "x-track-key": "admin" }, body: { id: "gmail-sec-1", snoozed: true } })).code, 200);
+    // GMAIL_KEY registers only gmail- ids; SHARED_SECRET no longer registers.
+    assert.equal((await reg("addin-sec-2", "gk", { ip: "6.6.6.5" })).code, 403);
+    assert.equal((await reg("gmail-sec-3", "shared", { ip: "6.6.6.6" })).code, 403);
+    // Session cookies signed with the old secret stop working.
+    process.env.SESSION_SECRET = "";
+    const oldToken = T.createSessionToken();
+    process.env.SESSION_SECRET = "sess";
+    assert.equal(T.verifySessionToken(oldToken), false);
+    assert.equal(T.verifySessionToken(T.createSessionToken()), true);
+  } finally {
+    for (const k of ["DASHBOARD_PASSWORD", "ADMIN_KEY", "GMAIL_KEY", "SESSION_SECRET"]) delete process.env[k];
+  }
+});

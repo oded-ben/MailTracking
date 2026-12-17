@@ -21,7 +21,8 @@ and intercepts the Send button. This does the same thing, minimally.
 3. **Load unpacked** → select this folder (`alt/gmail-extension`)
 4. Click the extension's icon in the toolbar → enter:
    - **Backend URL**: your Vercel domain, e.g. `https://mail-tracking-chi.vercel.app`
-   - **Shared key**: the same `SHARED_SECRET` the Outlook macro uses
+   - **Shared key**: your `GMAIL_KEY` (or `SHARED_SECRET` on a deployment that
+     hasn't set `GMAIL_KEY` yet)
    → **Save**
 
 That's it — no code edits, the config lives in the extension's own storage
@@ -57,3 +58,10 @@ to this repo.
   recipient's side by design — expect those to show as never opened.
 - Only tracks sends from **this Chrome profile, in this browser**. Doesn't
   cover Gmail's Android/iOS app or other browsers/profiles.
+
+## Backend domain
+
+`manifest.json` only lets the extension talk to
+`https://mail-tracking-chi.vercel.app` (it used to allow every `*.vercel.app`
+site). If your deployment lives elsewhere, change `host_permissions` to your
+domain, then press the reload icon on the extension in `chrome://extensions`.

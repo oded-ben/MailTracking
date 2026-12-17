@@ -1,6 +1,6 @@
 // GET /api/cron  — the "still not opened" sweep.
-// Called automatically by the Vercel cron in vercel.json, or manually with ?k=SHARED_SECRET.
-import { runSweep, maybeSendBackup, safeEqual, securityHeaders } from "../lib/tracker.js";
+// Called automatically by the Vercel cron in vercel.json, or manually with ?k=ADMIN_KEY.
+import { runSweep, maybeSendBackup, safeEqual, securityHeaders, secret } from "../lib/tracker.js";
 
 export default async function handler(req, res) {
   securityHeaders(res);
@@ -11,7 +11,7 @@ export default async function handler(req, res) {
   // CRON_SECRET is confirmed configured for this deployment - fail closed if
   // that ever stops being true, rather than silently accepting a spoofable UA.
   const viaCronSecret = safeEqual(auth, `Bearer ${process.env.CRON_SECRET || ""}`);
-  const viaManualKey = safeEqual(String(req.query.k || ""), process.env.SHARED_SECRET || "");
+  const viaManualKey = safeEqual(String(req.query.k || ""), secret("ADMIN_KEY"));
 
   if (!viaCronSecret && !viaManualKey) {
     console.warn("[cron] rejected: invalid auth", { ip: req.headers["x-forwarded-for"] });
