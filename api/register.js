@@ -4,11 +4,17 @@
 // commands.js is served publicly, so its key is deliberately low-privilege:
 // leaking it only allows creating junk register entries, nothing else).
 import crypto from "node:crypto";
-import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled } from "../lib/tracker.js";
+import { redis, TTL, safeEqual, securityHeaders, sourceOf, isAddinEnabled, clientIp, rateLimit, updateMsg } from "../lib/tracker.js";
 
 // Truncate (never reject) so an oversized payload can't bloat storage, while
 // a legitimately long subject/recipient list still gets through unharmed.
 const cap = (s, n) => String(s ?? "").slice(0, n);
+
+// add-in / Gmail ids look like "addin-<base36>-<random>"; the retired macro
+// used timestamp-style ids. Anything outside this charset is rejected.
+const ID_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+const REGISTER_LIMIT_PER_HOUR = Math.max(1, Number(process.env.REGISTER_LIMIT_PER_HOUR || 200));
 
 // The same send gets registered more than once, within about a second:
 // the admin-deployed Office Add-in also runs inside Classic Outlook (its
@@ -74,10 +80,16 @@ async function claimOrFindDuplicate(r, rec) {
 export default async function handler(req, res) {
   securityHeaders(res);
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
+  // ADDIN_KEY is public, so cap how fast any one IP can create rows (and,
+  // through their pixels, trigger alert emails). Far above real sending volume.
+  if (!(await rateLimit("register", clientIp(req), REGISTER_LIMIT_PER_HOUR, 3600))) {
+    console.warn("[register] rate limited", { ip: clientIp(req) });
+    return res.status(429).json({ error: "too many requests" });
+  }
   const key = req.headers["x-track-key"] || "";
-  const valid =
-    safeEqual(key, process.env.SHARED_SECRET || "") || safeEqual(key, process.env.ADDIN_KEY || "");
-  if (!valid) {
+  const viaShared = safeEqual(key, process.env.SHARED_SECRET || "");
+  const viaAddin = !viaShared && safeEqual(key, process.env.ADDIN_KEY || "");
+  if (!viaShared && !viaAddin) {
     console.warn("[register] rejected: invalid X-Track-Key", { ip: req.headers["x-forwarded-for"] });
     return res.status(403).json({ error: "forbidden" });
   }
@@ -91,6 +103,11 @@ export default async function handler(req, res) {
     }
   }
   if (!b || !b.id || typeof b.id !== "string") return res.status(400).json({ error: "missing id" });
+  // Ids end up in Redis keys and pixel URLs: allow only a plain, bounded
+  // charset. The public ADDIN_KEY may only create add-in ids, so a leaked
+  // copy of it can't impersonate the Gmail extension (or the old macro).
+  if (!ID_RE.test(b.id)) return res.status(400).json({ error: "invalid id" });
+  if (viaAddin && !b.id.startsWith("addin-")) return res.status(403).json({ error: "forbidden" });
 
   // Outlook master switch (dashboard button). Enforced here as well as in the
   // add-in itself, because Outlook caches the add-in script and an out-of-date
@@ -129,8 +146,10 @@ export default async function handler(req, res) {
     // Whichever got there first survives, so let it pick up the real account.
     const existing = dup.record;
     if (existing && isGenericAccount(existing.account) && !isGenericAccount(rec.account)) {
-      existing.account = rec.account;
-      await r.set(`msg:${existing.id}`, existing, { ex: TTL });
+      await updateMsg(dup.id, (m) => {
+        if (!isGenericAccount(m.account)) return false;
+        m.account = rec.account;
+      });
     }
     // Don't create a second entry - hand back the *existing* message's pixel
     // URL so whichever copy of the email actually goes out still carries a
@@ -141,7 +160,12 @@ export default async function handler(req, res) {
       .json({ ok: true, duplicate: true, pixel: `${proto}://${host}/o/${encodeURIComponent(dup.id)}.gif` });
   }
 
-  await r.set(`msg:${rec.id}`, rec, { ex: TTL });
+  // NX: never overwrite an existing record. The id is visible to every
+  // recipient (it's in the pixel URL) and ADDIN_KEY is public, so a plain SET
+  // would let anyone who received the email re-register its id and wipe its
+  // opens or rewrite its subject/recipients.
+  const created = await r.set(`msg:${rec.id}`, rec, { ex: TTL, nx: true });
+  if (!created) return res.status(409).json({ error: "id already registered" });
   await r.zadd("msgs", { score: rec.createdAt, member: rec.id });
 
   res

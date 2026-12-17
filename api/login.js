@@ -1,6 +1,18 @@
 // GET /login   — the sign-in page (redirects to /dashboard if already signed in)
 // POST /login  — { password } -> sets the session cookie, or 401
-import { safeEqual, securityHeaders, createSessionToken, sessionCookieHeader, hasValidSession } from "../lib/tracker.js";
+import {
+  safeEqual,
+  securityHeaders,
+  createSessionToken,
+  sessionCookieHeader,
+  hasValidSession,
+  clientIp,
+  rateLimit,
+} from "../lib/tracker.js";
+
+// Password guesses allowed per IP per 15 minutes (successful sign-ins count too;
+// you sign in about once a month, so this never gets in the way).
+const LOGIN_ATTEMPTS_PER_15_MIN = 10;
 
 export default async function handler(req, res) {
   securityHeaders(res, { noStore: true });
@@ -15,6 +27,11 @@ export default async function handler(req, res) {
   }
 
   if (req.method !== "POST") return res.status(405).json({ error: "GET/POST only" });
+
+  if (!(await rateLimit("login", clientIp(req), LOGIN_ATTEMPTS_PER_15_MIN, 900))) {
+    console.warn("[login] rate limited", { ip: clientIp(req) });
+    return res.status(429).json({ ok: false, error: "Too many attempts. Try again in 15 minutes." });
+  }
 
   let b = req.body;
   if (typeof b === "string") {
