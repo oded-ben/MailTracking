@@ -11,6 +11,7 @@ import {
   readJsonBody,
   secret,
 } from "../lib/tracker.js";
+import { BASE_CSS, HEAD, LOGO } from "../lib/ui.js";
 
 // Password guesses allowed per IP per 15 minutes (successful sign-ins count too;
 // you sign in about once a month, so this never gets in the way).
@@ -48,23 +49,27 @@ export default async function handler(req, res) {
 }
 
 function loginPage() {
-  return `<!doctype html><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1"><title>Sign in</title>
-<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48dGV4dCB5PSIwLjllbSIgZm9udC1zaXplPSI5MCI+8J+TpzwvdGV4dD48L3N2Zz4=">
-<style>
-  body{font:14px/1.4 system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;color:#111}
-  form{width:260px;padding:24px;border:1px solid #ddd;border-radius:8px}
-  h1{font-size:16px;margin:0 0 16px}
-  input{width:100%;box-sizing:border-box;padding:8px;font:inherit;margin-top:4px}
-  button{width:100%;padding:8px;font:inherit;margin-top:14px;cursor:pointer}
-  #err{color:#c00;font-size:12px;margin-top:8px;min-height:14px}
-</style>
+  return `${HEAD}<title>Sign in</title>
+<style>${BASE_CSS}
+  body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+  form{width:328px;max-width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:28px;display:flex;flex-direction:column;gap:18px}
+  h1{font-size:18px;font-weight:650}
+  label{display:block;font-weight:600;margin-bottom:6px}
+  .field{display:flex;border:1px solid var(--field);border-radius:8px}
+  .field.bad{border-color:var(--bad)}
+  .field input{flex:1;min-width:0;height:44px;padding:0 12px;font-size:16px;border:0;border-radius:8px;background:none}
+  #show{min-width:60px;color:var(--acc);font-weight:600}
+  #err{color:var(--bad);font-size:13px;margin-top:6px}
+  #go{border-radius:8px;background:var(--acc);color:var(--onacc);font-weight:600}
+</style></head><body>
 <form id="f">
-  <h1>MailTracking</h1>
-  <label for="p">Password</label>
-  <input type="password" id="p" autofocus autocomplete="current-password" />
-  <button type="submit">Sign in</button>
-  <div id="err"></div>
+  <div class="brand">${LOGO}<h1>MailTracking</h1></div>
+  <div>
+    <label for="p">Password</label>
+    <div class="field" id="field"><input type="password" id="p" autofocus autocomplete="current-password" aria-describedby="err"><button type="button" id="show" aria-label="Show password">Show</button></div>
+    <div id="err" role="alert"></div>
+  </div>
+  <button type="submit" id="go">Sign in</button>
 </form>
-<script src="/login.js" defer></script>`;
+<script src="/login.js" defer></script></body></html>`;
 }

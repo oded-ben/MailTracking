@@ -1,10 +1,49 @@
-// GET /dashboard  — searchable/sortable table of every tracked email, with a
-// per-row snooze button that stops the "not opened" nudge for messages you
-// don't expect (or care about) a reply to. Requires signing in at /login -
-// no secret sits in this URL, so it's safe to bookmark.
-import { redis, cfg, fmt, hasValidSession, securityHeaders, sourceOf, SOURCES, isAddinEnabled } from "../lib/tracker.js";
+// GET /dashboard  — every tracked email: search, filters, sorting, a details
+// panel per email, snooze/star/delete and the Outlook switch. Requires signing
+// in at /login - no secret sits in this URL, so it's safe to bookmark.
+// Rows are rendered here; public/dashboard.js updates them in place.
+import { redis, cfg, hasValidSession, securityHeaders, sourceOf, SOURCES, isAddinEnabled } from "../lib/tracker.js";
+import { esc, shortDate, span, BASE_CSS, HEAD, LOGO } from "../lib/ui.js";
 
 const MAX_ROWS = 500;
+
+const SOURCE_LABEL = { macro: "Outlook macro", addin: "Outlook add-in", gmail: "Gmail extension" };
+const OPENED_IN = {
+  gmail: "Opened in Gmail",
+  apple: "Loaded by Apple Mail, may be automatic",
+  outlook: "Opened in Outlook",
+  browser: "Opened in a browser or webmail",
+  other: "Opened in an unknown mail app",
+};
+const HINT = {
+  none:
+    "No open seen yet. If the recipient's mail app blocks images, they may have read it without it showing here.",
+  maybe: "Apple Mail can load images by itself, so this may not be a real read.",
+};
+
+// What a row says about its opens. kind: open | maybe | none.
+function statusOf(m, c, now) {
+  const opens = m.opens || [];
+  const human = opens.filter((o) => !o.bot);
+  const when = (t) => (now - t < 48 * 3600000 ? `${span(now - t)} ago` : shortDate(t, c.TZ, now));
+  if (!human.length) {
+    const note = opens.length ? "Only automatic loads so far" : `Waiting ${span(now - m.createdAt)}`;
+    return { kind: "none", chip: "Not opened", note, rank: 0 };
+  }
+  const last = when(human[human.length - 1].t);
+  // Every counted hit came from Apple Mail, which preloads images by itself.
+  if (human.every((o) => o.k === "apple")) return { kind: "maybe", chip: "Maybe opened", note: `Apple Mail, ${last}`, rank: 1 };
+  return {
+    kind: "open",
+    chip: human.length === 1 ? "Opened once" : `Opened ${human.length} times`,
+    note: human.length === 1 ? last : `Last ${last}`,
+    rank: 2,
+  };
+}
+
+const STAR =
+  `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-width="2" stroke-linejoin="round">` +
+  `<path d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L3 9.6l6.3-.8z"/></svg>`;
 
 export default async function handler(req, res) {
   securityHeaders(res, { noStore: true, html: true });
@@ -13,6 +52,7 @@ export default async function handler(req, res) {
     return res.status(302).end();
   }
   const c = cfg();
+  const now = Date.now();
 
   const r = redis();
   const ids = await r.zrange("msgs", 0, -1, { rev: true });
@@ -20,26 +60,10 @@ export default async function handler(req, res) {
   // One batched read instead of a round-trip per row.
   const rows = shownIds.length ? (await r.mget(...shownIds.map((id) => `msg:${id}`))).filter(Boolean) : [];
 
-  // Escapes all five HTML-significant characters, not just &<> - this value
-  // is interpolated into both element content AND attribute values (e.g.
-  // data-id="${esc(m.id)}"), and m.id/m.subject/m.to/m.account all originate
-  // from /register, which anyone holding ADDIN_KEY can call. Without quote
-  // escaping, a crafted id like `x" onmouseover="..." could break out of the
-  // attribute and inject arbitrary HTML attributes into this page.
-  const esc = (s) =>
-    String(s).replace(
-      /[&<>"']/g,
-      (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[x])
-    );
-
-  let openedCount = 0;
-  let snoozedCount = 0;
-  let importantCount = 0;
-
-  // Health: when did each tracker (macro / add-in / Gmail) last register a send?
-  // Uses the heartbeat keys written by /register, and also the rows themselves
-  // so it is accurate immediately after deploy. A silent source is the signature
-  // of a broken integration (e.g. the Gmail extension losing its context).
+  // Health: when did each tracker (add-in / Gmail) last register a send? Uses
+  // the heartbeat keys written by /register, and also the rows themselves. A
+  // silent source is the signature of a broken integration (e.g. the Gmail
+  // extension losing its context).
   const lastSeen = Object.fromEntries(SOURCES.map((s) => [s, 0]));
   for (const m of rows) {
     const s = sourceOf(m.id);
@@ -55,148 +79,222 @@ export default async function handler(req, res) {
       }
     })
   );
-  const SOURCE_LABEL = { macro: "Outlook macro", addin: "Outlook add-in", gmail: "Gmail extension" };
-  const ago = (ts) => {
-    if (!ts) return "never";
-    const mins = Math.round((Date.now() - ts) / 60000);
-    if (mins < 60) return `${Math.max(mins, 1)} min ago`;
-    if (mins < 60 * 48) return `${Math.round(mins / 60)} h ago`;
-    return `${Math.round(mins / 1440)} days ago`;
-  };
-  const staleMs = c.STALE_DAYS * 86400000;
   const outlookOn = await isAddinEnabled();
-  // A deliberately switched-off Outlook add-in is not "silent", don't warn about it.
-  const stale = SOURCES.filter((s) => Date.now() - lastSeen[s] > staleMs && !(s === "addin" && !outlookOn));
-  const health =
-    `<div class="health${stale.length ? " warn" : ""}">` +
-    (stale.length
-      ? `<strong>Heads up:</strong> no registrations from ${stale
-          .map((s) => esc(SOURCE_LABEL[s]))
-          .join(" or ")} in ${c.STALE_DAYS}+ days. If you have sent mail from ${
-          stale.length > 1 ? "them" : "it"
-        } since, tracking there may be broken.<br>`
-      : "") +
-    `Last send registered &mdash; ` +
-    SOURCES.map((s) => `${SOURCE_LABEL[s]}: ${ago(lastSeen[s])}`).join(" &middot; ") +
-    `</div>`;
+  const isStale = (s) => now - lastSeen[s] > c.STALE_DAYS * 86400000;
+  const lastSend = (s) => (lastSeen[s] ? `last send ${span(now - lastSeen[s])} ago` : "no sends yet");
+  // A deliberately switched-off Outlook add-in is not "silent", don't warn
+  // about it (dashboard.js shows or hides that warning when the switch flips).
+  const warnings = SOURCES.filter(isStale)
+    .map(
+      (s) =>
+        `<p class="warning" data-source="${s}"${s === "addin" && !outlookOn ? " hidden" : ""}>` +
+        `<strong>Heads up:</strong> no sends from the ${SOURCE_LABEL[s]} in ${esc(c.STALE_DAYS)}+ days. ` +
+        `If you have sent mail from it since, tracking there may be broken.</p>`
+    )
+    .join("");
 
-  const CLIENT_LABEL = {
-    gmail: "Gmail",
-    apple: "Apple Mail, may be a prefetch",
-    outlook: "Outlook",
-    browser: "browser / webmail",
-    other: "unknown client",
-    scanner: "security scanner / bot",
-  };
-  const SOURCE_NAME = { macro: "Outlook macro", addin: "Outlook add-in", gmail: "Gmail extension" };
-
+  const count = { all: rows.length, waiting: 0, opened: 0, important: 0, snoozed: 0 };
   const body = rows
     .map((m) => {
-      const human = (m.opens || []).filter((o) => !o.bot);
-      const isSnoozed = !!m.snoozed && !human.length;
-      if (human.length) openedCount++;
-      if (isSnoozed) snoozedCount++;
-      if (m.important) importantCount++;
-      // Who made the first human hit (older rows have no client info).
-      const firstKind = human[0] && human[0].k;
-      const via = firstKind && CLIENT_LABEL[firstKind] ? ` <small>via ${CLIENT_LABEL[firstKind]}</small>` : "";
-      const status = human.length
-        ? `opened ${human.length}x &mdash; first ${fmt(m.firstOpenAt, c.TZ)}${via}`
-        : (m.opens || []).length
-        ? `<span title="The image was loaded ${m.opens.length}x, but only by mail filters or within seconds of sending. Click the row for details.">not read</span>`
-        : "not opened";
-      // Open history for the click-to-expand detail row (latest 50 hits).
-      const history = JSON.stringify({
-        via: SOURCE_NAME[sourceOf(m.id)],
-        opens: (m.opens || []).slice(-50).map((o) => ({
-          t: fmt(o.t, c.TZ),
+      const st = statusOf(m, c, now);
+      const opened = st.kind !== "none";
+      const snoozed = !!m.snoozed && !opened;
+      const important = !!m.important;
+      if (opened) count.opened++;
+      else if (snoozed) count.snoozed++;
+      else count.waiting++;
+      if (important) count.important++;
+
+      const sent = shortDate(m.createdAt, c.TZ, now);
+      // For the details panel, newest first (latest 50 hits).
+      const details = JSON.stringify({
+        from: m.account || "",
+        via: SOURCE_LABEL[sourceOf(m.id)],
+        hint: HINT[st.kind] || "",
+        opens: (m.opens || []).slice(-50).reverse().map((o) => ({
+          t: shortDate(o.t, c.TZ, now),
           counted: !o.bot,
-          who: o.k ? CLIENT_LABEL[o.k] || o.k : "",
+          what: !o.bot
+            ? OPENED_IN[o.k] || "Opened"
+            : o.k === "scanner"
+            ? "Mail filter scan, not counted"
+            : o.k
+            ? "Loaded right after sending, not counted"
+            : "Automatic load, not counted",
           ua: o.ua || "",
         })),
       });
       return (
-        `<tr data-id="${esc(m.id)}" data-sent="${m.createdAt}" data-history="${esc(history)}" ` +
-        `data-status="${human.length ? "opened" : "not-opened"}" data-snoozed="${isSnoozed ? 1 : 0}" data-important="${m.important ? 1 : 0}" ` +
-        `class="${isSnoozed ? "snoozed" : ""}">` +
-        `<td class="selcell"><input type="checkbox" class="sel" aria-label="Select this email"></td>` +
-        `<td>${fmt(m.createdAt, c.TZ)}</td>` +
-        `<td>${esc(m.subject)}</td>` +
-        `<td>${esc(m.account || "-")}</td>` +
-        `<td>${esc(m.to)}</td>` +
-        `<td>${status}${isSnoozed ? " (snoozed)" : ""}</td>` +
-        `<td><button class="snooze" data-id="${esc(m.id)}" data-snoozed="${isSnoozed ? 1 : 0}">` +
-        `${isSnoozed ? "Un-snooze" : "Snooze"}</button> ` +
-        `<button class="star${m.important ? " on" : ""}" data-id="${esc(m.id)}" data-important="${m.important ? 1 : 0}" ` +
-        `title="${m.important ? "Important - extra reminders at 3 and 7 days if unopened. Click to remove." : "Mark important: get extra reminders at 3 and 7 days if still unopened."}">` +
-        `${m.important ? "\u2605" : "\u2606"}</button></td>` +
-        `</tr>`
+        `<tr data-id="${esc(m.id)}" data-sent="${Number(m.createdAt) || 0}" data-rank="${st.rank}" data-opened="${opened ? 1 : 0}" ` +
+        `data-snoozed="${snoozed ? 1 : 0}" data-important="${important ? 1 : 0}" ` +
+        `data-chip="${esc(st.chip)}" data-note="${esc(st.note)}" data-details="${esc(details)}">` +
+        `<td class="c-sel"><input type="checkbox" class="sel" aria-label="Select ${esc(m.subject)}"></td>` +
+        `<td class="c-mail"><button class="open" aria-expanded="false"><bdi class="subject">${esc(m.subject) || "(no subject)"}</bdi>` +
+        `<span class="to">To <bdi>${esc(m.to)}</bdi></span></button></td>` +
+        `<td class="c-sent">${esc(sent)}</td>` +
+        `<td class="c-status"><span class="chip is-${snoozed ? "snoozed" : st.kind}">${esc(snoozed ? "Snoozed" : st.chip)}</span>` +
+        `<span class="note">${esc(snoozed ? "No reminders" : st.note)}</span></td>` +
+        `<td class="c-act"><button class="star" aria-pressed="${important}" aria-label="Important: ${esc(m.subject)}" ` +
+        `title="Important: extra reminders at 3 and 7 days if still not opened">${STAR}</button>` +
+        // Snoozing only stops "not opened" reminders, so an opened email has none to stop.
+        (opened ? "" : `<button class="snooze" title="Stop or resume the not opened reminders">${snoozed ? "Unsnooze" : "Snooze"}</button>`) +
+        `</td></tr>`
       );
     })
     .join("");
 
+  const tabs = [["all", "All"], ["waiting", "Waiting"], ["opened", "Opened"], ["important", "Important"], ["snoozed", "Snoozed"]]
+    .map(([f, label]) => `<button class="tab" data-filter="${f}" aria-pressed="${f === "all"}">${label} <span>${count[f]}</span></button>`)
+    .join("");
+
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.status(200).send(
-    `<!doctype html><meta charset=utf-8>` +
-      `<meta name=viewport content="width=device-width,initial-scale=1"><title>Email tracker</title>` +
-      `<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48dGV4dCB5PSIwLjllbSIgZm9udC1zaXplPSI5MCI+8J+TpzwvdGV4dD48L3N2Zz4=">` +
-      `<style>
-        body{font:14px/1.4 system-ui,sans-serif;margin:1.5rem;color:#111}
-        .controls{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap;align-items:center}
-        input[type=search]{padding:6px 10px;font:inherit;flex:1;min-width:220px;box-sizing:border-box}
-        table{border-collapse:collapse;width:100%}
-        td,th{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}
-        th{background:#f4f4f4;cursor:pointer;user-select:none;white-space:nowrap}
-        th.sort-asc::after{content:" \\25B2"}
-        th.sort-desc::after{content:" \\25BC"}
-        tr.snoozed{opacity:.55}
-        button.snooze,button.bulk{font:inherit;padding:3px 10px;cursor:pointer}
-        button.bulk{color:#a30000}
-        button.star{font:inherit;padding:3px 8px;cursor:pointer;background:none;border:1px solid #bbb;border-radius:3px;color:#888}
-        button.star.on{color:#d49a00;border-color:#d49a00}
-        button.bulk:disabled{color:#999;cursor:default}
-        button.toggle{font-weight:600;border-radius:4px}
-        button.toggle.on{color:#245c24;border:1px solid #b9d9b9;background:#eef6ee}
-        button.toggle.off{color:#fff;border:1px solid #a30000;background:#a30000}
-        td.selcell,th.selcell{width:1%;text-align:center;cursor:default}
-        #tbl tbody tr[data-id]{cursor:pointer}
-        tr.detail td{background:#fafafa;cursor:default}
-        tr.detail ul{margin:4px 0 0;padding-left:18px}
-        tr.detail li.ignored{color:#888}
-        tr.detail code{font-size:12px;color:#666;word-break:break-all}
-        #empty{display:none;color:#666;padding:12px 0}
-        .controls a{white-space:nowrap;color:#0645ad}
-        .summary{color:#444;margin:0 0 10px}
-        button.filt{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer;text-decoration:underline dotted}
-        button.filt.active{font-weight:600;color:#0645ad;text-decoration:none}
-        .health{background:#eef6ee;border:1px solid #b9d9b9;border-radius:6px;padding:8px 12px;margin:0 0 12px;color:#245c24}
-        .health.warn{background:#fff4e0;border-color:#f0c36d;color:#7a4b00}
-        small{color:#666}
-        .table-wrap{overflow-x:auto}
-        table{min-width:640px}
-      </style>` +
-      `<h2>Tracked emails (<span id="count">${rows.length}</span>)</h2>` +
-      health +
-      `<div class="summary">` +
-      `<button class="filt active" data-filter="all">${rows.length} tracked</button> &middot; ` +
-      `<button class="filt" data-filter="opened">${openedCount} opened</button> &middot; ` +
-      `<button class="filt" data-filter="not-opened">${rows.length - openedCount} not opened</button> &middot; ` +
-      `<button class="filt" data-filter="snoozed">${snoozedCount} snoozed</button> &middot; ` +
-      `<button class="filt" data-filter="important">${importantCount} important</button>` +
+    `${HEAD}<title>MailTracking</title><style>${BASE_CSS}${CSS}</style></head><body>` +
+      `<header><div class="bar"><div class="brand">${LOGO}<span>MailTracking</span></div>` +
+      `<div class="sources">` +
+      `<button id="outlook" role="switch" aria-checked="${outlookOn}" ` +
+      `title="While Outlook tracking is off, new Outlook sends are not tracked and alert emails for earlier ones are silenced. Opens are still recorded.">` +
+      `<span class="track"><span></span></span><span><strong>Outlook <span id="outlookword">${outlookOn ? "on" : "off"}</span></strong>, ${lastSend("addin")}</span></button>` +
+      `<span class="source"><span class="dot${isStale("gmail") ? " stale" : ""}"></span><span><strong>Gmail</strong>, ${lastSend("gmail")}</span></span>` +
       `</div>` +
-      `<div class="controls"><input type="search" id="q" placeholder="Search subject / account / recipient / status…">` +
-      `<button class="bulk" id="bulkdel" disabled>Delete selected (0)</button>` +
-      `<button class="bulk toggle ${outlookOn ? "on" : "off"}" id="outlooktoggle" data-on="${outlookOn ? 1 : 0}" ` +
-      `title="${outlookOn ? "Outlook sends are tracked. Click to stop tracking." : "Outlook tracking is OFF: new sends are not tracked, and alert emails for earlier Outlook sends are silenced (opens are still recorded). Click to resume."}">` +
-      `Outlook tracking: ${outlookOn ? "ON" : "OFF"}</button>` +
-      `<a href="/api/export">Export CSV</a><a href="/logout">Log out</a></div>` +
-      `<div class="table-wrap"><table id="tbl"><thead><tr>` +
-      `<th class="selcell"><input type="checkbox" id="selall" aria-label="Select all shown"></th>` +
-      `<th data-k="sent">Sent</th><th data-k="text">Subject</th><th data-k="text">From</th>` +
-      `<th data-k="text">To</th><th data-k="text">Status</th><th></th>` +
-      `</tr></thead><tbody>${body}</tbody></table></div>` +
-      `<div id="empty">No rows match your search.</div>` +
-      (ids.length > MAX_ROWS ? `<p class="summary">Showing the newest ${MAX_ROWS} of ${ids.length}. Export CSV has all of them.</p>` : "") +
-      `<script src="/dashboard.js" defer></script>`
+      `<button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>` +
+      `<nav id="nav"><button id="theme">Dark</button><a href="/api/export">Export CSV</a><a href="/logout">Log out</a></nav>` +
+      `</div></header>` +
+      `<main>${warnings}` +
+      `<div class="top"><h1>Tracked emails</h1>` +
+      `<input type="search" id="q" aria-label="Search tracked emails" placeholder="Search emails, accounts or status"></div>` +
+      `<div class="tabs">${tabs}</div>` +
+      `<div id="bulk" hidden><strong id="bulktext" role="status"></strong><button id="bulkcancel">Cancel</button><button id="bulkdel">Delete</button></div>` +
+      `<div class="cols"><div class="list"><table id="tbl"><thead><tr>` +
+      `<th scope="col" class="c-sel"><input type="checkbox" id="selall" aria-label="Select all shown"></th>` +
+      `<th scope="col" class="c-mail"><button data-sort="subject">Email</button></th>` +
+      `<th scope="col" class="c-sent" aria-sort="descending"><button data-sort="sent">Sent</button></th>` +
+      `<th scope="col" class="c-status"><button data-sort="rank">Status</button></th>` +
+      `<th scope="col" class="c-act">Actions</th>` +
+      `</tr></thead><tbody>${body}</tbody></table>` +
+      `<p id="empty"${rows.length ? " hidden" : ""}>${rows.length ? "" : "No tracked emails yet. They show up here after you send one."}</p></div>` +
+      `<aside id="panel" aria-label="Email details" hidden></aside></div>` +
+      (ids.length > MAX_ROWS ? `<p class="more">Showing the newest ${MAX_ROWS} of ${ids.length}. Export CSV has all of them.</p>` : "") +
+      `</main><div id="toast" role="status"></div>` +
+      `<script src="/dashboard.js" defer></script></body></html>`
   );
 }
+
+const CSS = `
+  header{background:var(--card);border-bottom:1px solid var(--line)}
+  .bar,main{max-width:1240px;margin:0 auto;padding:12px 24px}
+  .bar{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;position:relative}
+  .sources{display:flex;flex-wrap:wrap;gap:0 20px;align-items:center;flex:1;color:var(--mute);font-size:13px}
+  .sources strong{color:var(--ink);font-weight:600}
+  .source,#outlook{display:flex;gap:8px;align-items:center;text-align:left}
+  .track{flex:none;width:34px;height:20px;border-radius:10px;padding:2px;background:var(--mute)}
+  .track span{display:block;width:16px;height:16px;border-radius:8px;background:var(--card)}
+  #outlook[aria-checked=true] .track{background:var(--ok)}
+  #outlook[aria-checked=true] .track span{margin-left:14px}
+  .dot{flex:none;width:8px;height:8px;border-radius:4px;background:var(--ok)}
+  .dot.stale{background:var(--star)}
+  #menu{display:none;width:44px;margin-right:-10px}
+  nav{display:flex;gap:18px;align-items:center;font-size:13px}
+  nav a,nav button{color:var(--mute);text-decoration:underline}
+  nav a:hover,nav button:hover{color:var(--ink)}
+  main{padding-top:24px;padding-bottom:88px;display:flex;flex-direction:column;gap:16px}
+  .warning{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px}
+  .top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+  h1{font-size:22px;font-weight:650}
+  #q{flex:0 1 360px;min-width:0;height:44px;padding:0 14px;background:var(--card);border:1px solid var(--field);border-radius:8px}
+  #q::placeholder{color:var(--mute);opacity:1}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap}
+  .tab{flex:none;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-weight:600}
+  .tab span{font-weight:400}
+  .tab[aria-pressed=true]{border-color:var(--acc);background:var(--accbg);color:var(--acc)}
+  #bulk{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;background:var(--accbg);border-radius:8px;padding:6px 14px}
+  #bulktext{flex:1 1 200px;font-weight:600}
+  #bulkcancel{padding:0 12px}
+  #bulkdel{padding:0 14px;border-radius:8px;border:1px solid var(--bad);background:var(--card);color:var(--bad);font-weight:600}
+  .cols{display:flex;gap:16px;align-items:flex-start}
+  .list{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:clip}
+  table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+  th,td{padding:10px 12px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--line)}
+  th{padding-top:2px;padding-bottom:2px;color:var(--mute);font-size:13px;font-weight:600}
+  th button{font-weight:600}
+  th[aria-sort=ascending] button::after{content:" \\2191"}
+  th[aria-sort=descending] button::after{content:" \\2193"}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr{cursor:pointer}
+  tbody tr:hover td,tbody tr.current td{background:var(--soft)}
+  th.c-sel{width:44px}th.c-sent{width:140px}th.c-status{width:220px}th.c-act{width:150px}
+  .c-sel input{display:block;width:18px;height:18px;margin:0;accent-color:var(--acc)}
+  .open{display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+  .subject{display:block;font-weight:600;text-align:left}
+  .to{display:block;color:var(--mute);font-size:13px}
+  .c-sent{color:var(--mute);font-size:13px}
+  .chip{display:inline-block;padding:2px 8px;border-radius:6px;font-size:13px;font-weight:600;background:var(--soft)}
+  .chip.is-open{background:var(--okbg);color:var(--ok)}
+  .chip.is-none{background:var(--warnbg);color:var(--warn)}
+  .chip.is-snoozed{color:var(--mute)}
+  tr:hover .chip.is-maybe,tr.current .chip.is-maybe,tr:hover .chip.is-snoozed,tr.current .chip.is-snoozed{background:var(--card)}
+  .note{display:block;margin-top:2px;color:var(--mute);font-size:13px}
+  td.c-act{white-space:nowrap;padding:0 8px}
+  .star{width:44px;height:44px;vertical-align:middle}
+  .star svg{display:block;margin:auto;fill:none;stroke:var(--mute)}
+  .star[aria-pressed=true] svg{fill:var(--star);stroke:var(--star)}
+  .snooze{padding:0 4px;color:var(--mute);font-size:13px;text-decoration:underline;vertical-align:middle}
+  .snooze:hover{color:var(--ink)}
+  #empty{padding:32px 16px;color:var(--mute)}
+  .more{color:var(--mute)}
+  #panel{flex:0 0 300px;min-width:0;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;background:var(--card);
+    border:1px solid var(--line);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}
+  #panel .head{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+  #panel h2{font-size:16px;font-weight:650;padding-top:4px}
+  #panel h3{font-size:13px;font-weight:600;color:var(--mute)}
+  #panel .close{flex:none;width:44px;margin:-8px -10px 0 0;color:var(--mute);font-size:24px;line-height:1}
+  .meta,.hit small,#panel details{color:var(--mute);font-size:13px}
+  .hint{background:var(--soft);border-radius:8px;padding:10px 12px;font-size:13px}
+  .hits{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+  .hit{position:relative;padding-left:20px}
+  .hit::before{content:"";position:absolute;left:0;top:5px;width:10px;height:10px;border-radius:5px;border:2px solid var(--mute)}
+  .hit.counted::before{background:var(--ok);border-color:var(--ok)}
+  .hit strong{display:block;font-weight:600}
+  .hit small{display:block}
+  #panel summary{cursor:pointer;padding:8px 0}
+  #panel code{display:block;font-size:12px;margin-bottom:8px}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:3;width:max-content;max-width:calc(100vw - 32px)}
+  #toast div{display:flex;gap:16px;align-items:center;background:var(--ink);color:var(--card);border-radius:8px;padding:4px 16px}
+  #toast span{padding:10px 0}
+  #toast button{flex:none;font-weight:650;text-decoration:underline}
+  @media (max-width:1000px){
+    #panel{position:fixed;z-index:2;top:auto;right:0;bottom:0;left:0;max-height:70vh;border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgb(0 0 0/.25)}
+  }
+  @media (max-width:860px){
+    .bar{padding:8px 16px}
+    .brand{flex:1}
+    .sources{order:3;flex-basis:100%}
+    #menu{display:block}
+    nav{display:none;position:absolute;right:12px;top:54px;z-index:2;flex-direction:column;align-items:stretch;gap:0;min-width:160px;
+      background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0/.18);font-size:14px}
+    nav.shown{display:flex}
+    nav a,nav button{padding:11px 16px;text-align:left;text-decoration:none;color:var(--ink)}
+    main{padding:14px 16px 88px;gap:12px}
+    #q{flex:1 1 100%;font-size:16px}
+    .tabs{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:3px 16px}
+    .tab{padding:0 12px}
+    .list{background:none;border:0;overflow:visible}
+    table,thead,tbody{display:block}
+    thead tr{display:flex;gap:18px;align-items:center;padding:0 14px}
+    thead th{border:0;padding:0;width:auto!important}
+    thead .c-act{display:none}
+    tbody{display:flex;flex-direction:column;gap:12px}
+    tbody tr{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+    tbody tr.current{border-color:var(--acc)}
+    tbody td,tbody tr:hover td,tbody tr.current td{border:0;padding:0;background:none}
+    tr:hover .chip.is-maybe,tr.current .chip.is-maybe,tr:hover .chip.is-snoozed,tr.current .chip.is-snoozed{background:var(--soft)}
+    td.c-sel{grid-area:1/1}
+    td.c-mail{grid-area:1/2}
+    td.c-act{grid-area:1/3/3/4;display:flex;flex-direction:column;align-items:center;padding:0;margin-right:-8px}
+    td.c-status{grid-area:2/2;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;margin-top:6px}
+    td.c-status .note{margin:0}
+    td.c-sent{grid-area:3/2;margin-top:4px}
+    td.c-sent::before{content:"Sent "}
+    #empty{padding:24px 0}
+  }
+`;

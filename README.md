@@ -38,7 +38,7 @@ Outlook/Gmail ──register──▶ Vercel /register ──▶ Upstash Redis
 ```
 api/pixel.js       GET  /o/<id>.gif   log open + alerts, return the pixel
 api/register.js    POST /register     called by the Outlook add-in / Gmail extension
-api/dashboard.js   GET  /dashboard    searchable/sortable table, snooze, CSV export, per-source health banner
+api/dashboard.js   GET  /dashboard    every tracked email: search, filters, details panel, snooze, star, delete
 api/important.js   POST /api/important  star a row: extra not-opened reminders at 3 and 7 days
 api/addin-switch.js GET/POST /api/addin-switch  Outlook tracking on/off (add-in reads it on every send; dashboard button flips it)
 api/delete.js      POST /api/delete  permanently remove tracked emails (dashboard bulk delete)
@@ -174,9 +174,12 @@ real sending domain in Resend (removes the one-recipient restriction entirely).
 
 ## Signing in
 
-On the dashboard, **click a row** to expand its full pixel-hit history (time, whether it
-counted, which client, raw User-Agent). Tick the checkbox on the left of any rows (the header box selects all shown) and press
-**Delete selected** to remove them permanently (handy for test sends and duplicates); **Snooze** only silences the not-opened nudge for that row (it also leaves it out of the digest). The **\☆ star** marks a row Important: if it is still unopened you get extra reminders at 3 and 7 days, not just the one at 24 h. Every Sunday the daily cron also emails you a CSV backup of the whole table (`/api/cron?k=<ADMIN_KEY>&backup=1` sends one on demand). Records are kept
+On the dashboard, **click an email** to see its activity (each load, whether it counted, which
+client; the raw User-Agent is under Technical details). Tick any rows (the header box selects
+all shown) and press **Delete** to remove them permanently (handy for test sends and
+duplicates); **Snooze** only silences the not-opened nudge for that row (it also leaves it out
+of the digest). The **star** marks a row Important: if it is still unopened you get extra
+reminders at 3 and 7 days, not just the one at 24 h. Every Sunday the daily cron also emails you a CSV backup of the whole table (`/api/cron?k=<ADMIN_KEY>&backup=1` sends one on demand). Records are kept
 `RETENTION_DAYS` (180) days, and the daily not-opened sweep only looks at the past week
 so its cost stays flat as history grows.
 
@@ -211,17 +214,23 @@ as a fallback, so nothing breaks on deploy. To split it:
 ## Dashboard: search, sort, snooze, export
 
 `/dashboard` has:
-- a **summary line** — tracked / opened / not opened / snoozed counts, at a glance,
-- a **search box** that filters rows by subject/account/recipient/status as you type,
-- **sortable columns** (click any header, click again to reverse),
+- **filters with counts**: All, Waiting (no open yet and not snoozed), Opened, Important, Snoozed,
+- a **status label** per email: *Opened* with the latest open, *Not opened*, or *Maybe opened*
+  when the only loads came from Apple Mail, which can load images by itself,
+- a **search box** that filters by subject/account/recipient/status as you type,
+- **sortable columns** (click Email, Sent or Status, click again to reverse),
 - a **Snooze** button per row that permanently stops the "not opened" nudge for
   that one message — use it for cold outreach you don't expect a reply to, so it
   stops nagging you without lying about whether it was actually opened. Doesn't
   affect first-open/burst alerts, which still fire normally if it is opened later.
-  Click **Un-snooze** to undo.
+  Click **Unsnooze** to undo. Opened emails have no such button: there is no nudge left to stop.
 - an **Export CSV** link that downloads every tracked message as a CSV: sent
   time, subject, from, to, open count, first-open time, snoozed, status.
-- the table **scrolls horizontally** on narrow screens instead of breaking layout.
+- **cards instead of a table** on narrow screens, and a light/dark mode that follows your
+  system until you pick one with the Dark/Light button.
+
+Snooze, star, delete and the Outlook switch update the page in place, so your search and
+filter stay. All but delete offer Undo.
 
 ## Alert email details
 
@@ -332,7 +341,7 @@ one person's send volume.
 
 ## Turning Outlook tracking on and off
 
-The dashboard has an **Outlook tracking: ON / OFF** button next to Export CSV. While it
+The dashboard has an **Outlook on / off** switch at the top. While it
 is OFF the add-in adds no pixel and registers nothing, so mail you send is simply not
 tracked; click it again to resume. The add-in checks `/api/addin-switch` on every send
 (in parallel with reading the message, so no extra wait). If that check fails or times
@@ -340,8 +349,8 @@ out, tracking stays ON, and sending is never blocked either way. The switch only
 the Outlook add-in; Gmail is switched off in `chrome://extensions`. **Silent mode:** emails sent while it was ON are still recorded when opened, so the dashboard stays accurate, but while it is OFF no alert or reminder emails go out for them (Gmail rows are unaffected). Reminders for still-unopened mail resume after you switch back ON. `/register` also refuses Outlook registrations while the switch is OFF, because Outlook
 caches the add-in script and an out-of-date copy never asks: a message sent that way may
 still carry an invisible pixel, but it matches nothing, so no row and no alert. Restart
-Outlook to get the current script, which adds no pixel at all. The dashboard health
-banner doesn't warn about a silent add-in while the switch is OFF.
+Outlook to get the current script, which adds no pixel at all. The dashboard
+doesn't warn about a silent add-in while the switch is OFF.
 
 ## Retiring the VBA macro
 

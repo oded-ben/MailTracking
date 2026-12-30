@@ -3,7 +3,7 @@
 // is a sentence to show the user. Never throws.
 async function mtPost(base, key, body) {
   if (!base || !key) {
-    return { ok: false, error: "Not set up yet: enter the Backend URL and GMAIL_KEY, then Save." };
+    return { ok: false, error: "Not set up yet: enter the dashboard address and Gmail key, then press Save and test." };
   }
   let res;
   try {
@@ -15,7 +15,7 @@ async function mtPost(base, key, body) {
     });
   } catch {
     // Wrong URL, offline, timeout, or a domain missing from host_permissions.
-    return { ok: false, error: "Couldn't reach the server. Check the Backend URL and your connection." };
+    return { ok: false, error: "Couldn't reach the server. Check the dashboard address and your connection." };
   }
   // fetch() only rejects on network errors, so a refused key (403) has to be
   // checked here. Also require our own JSON, so some other site answering 200
@@ -28,7 +28,7 @@ async function mtPost(base, key, body) {
   if (res.status === 429) {
     return { ok: false, error: "Too many requests in the last hour. Try again later." };
   }
-  return { ok: false, error: `Unexpected answer from the server (HTTP ${res.status}). Check the Backend URL.` };
+  return { ok: false, error: `Unexpected answer from the server (HTTP ${res.status}). Check the dashboard address.` };
 }
 
 // Checks the URL and key without creating a tracked email.

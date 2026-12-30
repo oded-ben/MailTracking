@@ -1,37 +1,60 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8" />
 <title>MailTracking for Gmail</title>
 <style>
-  body { font: 13px system-ui, sans-serif; width: 260px; padding: 12px; margin: 0; }
-  h3 { margin: 0 0 8px; font-size: 14px; }
-  label { display: block; margin-top: 10px; font-weight: 600; }
-  input { width: 100%; box-sizing: border-box; padding: 6px; margin-top: 4px; font: inherit; }
-  button { margin-top: 14px; width: 100%; padding: 8px; cursor: pointer; font: inherit; }
-  .hint { font-size: 11px; color: #666; margin-top: 4px; }
-  .status { margin-top: 8px; font-size: 12px; min-height: 14px; }
-  .status.ok { color: #1b7a3d; }
-  .status.bad { color: #c00000; }
-  .failure { border: 1px solid #c00000; background: #fff0f0; color: #7a0000; border-radius: 4px; padding: 8px; font-size: 12px; overflow-wrap: anywhere; }
-  .failure button { margin-top: 8px; padding: 4px; }
+  :root { color-scheme: light dark; --card: #fff; --ink: #17202e; --mute: #566173; --field: #7f8a9b; --soft: #eef1f6; --acc: #1d4ed8; --onacc: #fff; --ok: #0b5f48; --okbg: #d9f2e8; --bad: #8f1d13; --badbg: #fde8e6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --card: #181f2a; --ink: #e8ecf3; --mute: #a3aebf; --field: #66758b; --soft: #222b38; --acc: #9dbbff; --onacc: #10151d; --ok: #86dfc0; --okbg: #143a30; --bad: #ffb3aa; --badbg: #4a1d19; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { width: 320px; margin: 0; padding: 16px; display: flex; flex-direction: column; gap: 14px; font: 14px/1.45 system-ui, sans-serif; background: var(--card); color: var(--ink); }
+  .brand { display: flex; gap: 10px; align-items: center; }
+  h1 { margin: 0; font-size: 15px; font-weight: 650; }
+  label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+  input, button { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; }
+  .field { display: flex; border: 1px solid var(--field); border-radius: 8px; }
+  .field input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: none; }
+  #show { min-width: 56px; color: var(--acc); font-size: 13px; font-weight: 600; }
+  #save { height: 44px; border-radius: 8px; background: var(--acc); color: var(--onacc); font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .hint { margin-top: 4px; font-size: 12px; color: var(--mute); }
+  .box { padding: 10px 12px; border-radius: 8px; font-size: 13px; background: var(--soft); overflow-wrap: anywhere; }
+  .box.ok { background: var(--okbg); color: var(--ok); }
+  .box.bad { background: var(--badbg); color: var(--bad); }
+  #dismiss { margin-top: 4px; padding: 6px 0; font-weight: 600; text-decoration: underline; }
+  #dashboard { align-self: center; padding: 4px; font-size: 13px; color: var(--acc); }
 </style>
-<h3>MailTracking for Gmail</h3>
+<body>
+<div class="brand">
+  <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h18v13H3z" /><path d="M3 7l9 7 9-7" /></svg>
+  <h1>MailTracking for Gmail</h1>
+</div>
 
-<div class="failure" id="failure" hidden>
+<div class="box bad" id="failure" hidden>
   <div id="failure-text"></div>
   <button id="dismiss">Dismiss</button>
 </div>
 
-<label for="base">Backend URL</label>
-<input id="base" placeholder="https://mail-tracking-chi.vercel.app" />
-<div class="hint">Your MailTracking dashboard's domain.</div>
+<div class="box" id="status" role="status"></div>
 
-<label for="key">Gmail key (GMAIL_KEY)</label>
-<input id="key" placeholder="GMAIL_KEY" />
-<div class="hint">Same value as GMAIL_KEY for Production in Vercel.</div>
+<div>
+  <label for="base">Dashboard address</label>
+  <div class="field"><input id="base" placeholder="https://mail-tracking-chi.vercel.app" /></div>
+</div>
 
-<button id="save">Save</button>
-<button id="test">Test connection</button>
-<div class="status" id="status" role="status"></div>
+<div>
+  <label for="key">Gmail key</label>
+  <div class="field"><input id="key" type="password" autocomplete="off" aria-describedby="key-hint" /><button id="show" aria-label="Show key">Show</button></div>
+  <div class="hint" id="key-hint">Same value as GMAIL_KEY for Production in Vercel.</div>
+</div>
+
+<button id="save">Save and test</button>
+<a id="dashboard" target="_blank" rel="noopener" hidden>Open the dashboard</a>
 
 <script src="api.js"></script>
 <script src="popup.js"></script>
+</body>
+</html>
