@@ -139,3 +139,18 @@ test("secrets: new per-job secrets replace SHARED_SECRET once set", async () => 
     for (const k of ["DASHBOARD_PASSWORD", "ADMIN_KEY", "GMAIL_KEY", "SESSION_SECRET"]) delete process.env[k];
   }
 });
+
+test("connection test: checks the key and stores nothing", async () => {
+  const ping = (key) => call(register, { method: "POST", headers: { "x-track-key": key, ip: "4.4.4.4" }, body: { id: "gmail-connection-test", test: true } });
+  process.env.GMAIL_KEY = "gk";
+  store.delete("lastseen:gmail");
+  try {
+    assert.deepEqual(await ping("gk"), { code: 200, body: { ok: true, test: true } });
+    assert.equal((await ping("wrong")).code, 403);
+    assert.equal((await ping("addinkey")).code, 403); // the public add-in key isn't a Gmail key
+    assert.equal(store.has("msg:gmail-connection-test"), false);
+    assert.equal(store.has("lastseen:gmail"), false); // must not look like a real send
+  } finally {
+    delete process.env.GMAIL_KEY;
+  }
+});

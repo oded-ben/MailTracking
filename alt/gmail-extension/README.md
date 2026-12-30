@@ -21,9 +21,10 @@ and intercepts the Send button. This does the same thing, minimally.
 3. **Load unpacked** → select this folder (`alt/gmail-extension`)
 4. Click the extension's icon in the toolbar → enter:
    - **Backend URL**: your Vercel domain, e.g. `https://mail-tracking-chi.vercel.app`
-   - **Shared key**: your `GMAIL_KEY` (or `SHARED_SECRET` on a deployment that
-     hasn't set `GMAIL_KEY` yet)
-   → **Save**
+   - **Gmail key**: the same value as `GMAIL_KEY` for Production in Vercel (or
+     `SHARED_SECRET` on a deployment that hasn't set `GMAIL_KEY` yet)
+   → **Save**. It saves, then tests the connection and says whether the key works.
+     **Test connection** repeats the check without saving or creating a tracked email.
 
 That's it — no code edits, the config lives in the extension's own storage
 (`chrome.storage.sync`), not in a file, so nothing secret is ever committed
@@ -40,6 +41,9 @@ to this repo.
   `<backend>/o/<id>.gif`, and asks the background service worker to `POST` the
   subject/recipients/account to `<backend>/register` — same two endpoints the
   Outlook macro calls.
+- If the server refuses or can't be reached, the toolbar icon gets a red **!**
+  badge. Click it to see which email wasn't tracked and why; **Dismiss** clears it.
+  Pin the extension to the toolbar, or Chrome keeps the badge out of sight.
 - It never blocks or delays sending. If anything here fails (Gmail changed its
   markup, network hiccup), the email just goes out untracked.
 
@@ -54,6 +58,8 @@ to this repo.
 - **Sending account detection is best-effort.** It reads the account chip's
   accessibility label; if Google changes that markup, the dashboard just shows
   "Gmail" instead of your specific address for those sends.
+- **Refresh open Gmail tabs after reloading or updating the extension.** Until
+  then, those tabs run the old script, which can't register sends or show the badge.
 - **Confidential Mode** emails may block remote image loading on the
   recipient's side by design — expect those to show as never opened.
 - Only tracks sends from **this Chrome profile, in this browser**. Doesn't
