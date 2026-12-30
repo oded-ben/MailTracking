@@ -107,7 +107,7 @@
   function handleSend(root) {
     const subject = fieldValue(root, "input[name='subjectbox']") || "(no subject)";
     if (!CONFIG || !CONFIG.base || !CONFIG.key) {
-      log("NOT configured yet — open the extension popup and save Backend URL + GMAIL_KEY");
+      log("NOT configured yet — open the extension popup and save the dashboard address and Gmail key");
       // No pixel, but still report it so the badge shows the email went out untracked.
       report({ subject });
       return;

@@ -20,11 +20,11 @@ and intercepts the Send button. This does the same thing, minimally.
 2. Toggle **Developer mode** on (top right)
 3. **Load unpacked** → select this folder (`alt/gmail-extension`)
 4. Click the extension's icon in the toolbar → enter:
-   - **Backend URL**: your Vercel domain, e.g. `https://mail-tracking-chi.vercel.app`
+   - **Dashboard address**: your Vercel domain, e.g. `https://mail-tracking-chi.vercel.app`
    - **Gmail key**: the same value as `GMAIL_KEY` for Production in Vercel (or
      `SHARED_SECRET` on a deployment that hasn't set `GMAIL_KEY` yet)
-   → **Save**. It saves, then tests the connection and says whether the key works.
-     **Test connection** repeats the check without saving or creating a tracked email.
+   → **Save and test**. It saves, then says whether the key works, without creating a
+     tracked email. The popup repeats that check each time you open it.
 
 That's it — no code edits, the config lives in the extension's own storage
 (`chrome.storage.sync`), not in a file, so nothing secret is ever committed
