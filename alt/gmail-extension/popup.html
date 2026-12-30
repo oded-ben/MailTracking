@@ -8,19 +8,30 @@
   input { width: 100%; box-sizing: border-box; padding: 6px; margin-top: 4px; font: inherit; }
   button { margin-top: 14px; width: 100%; padding: 8px; cursor: pointer; font: inherit; }
   .hint { font-size: 11px; color: #666; margin-top: 4px; }
-  .status { margin-top: 8px; font-size: 12px; color: #2a7; min-height: 14px; }
+  .status { margin-top: 8px; font-size: 12px; min-height: 14px; }
+  .status.ok { color: #1b7a3d; }
+  .status.bad { color: #c00000; }
+  .failure { border: 1px solid #c00000; background: #fff0f0; color: #7a0000; border-radius: 4px; padding: 8px; font-size: 12px; overflow-wrap: anywhere; }
+  .failure button { margin-top: 8px; padding: 4px; }
 </style>
 <h3>MailTracking for Gmail</h3>
 
+<div class="failure" id="failure" hidden>
+  <div id="failure-text"></div>
+  <button id="dismiss">Dismiss</button>
+</div>
+
 <label for="base">Backend URL</label>
 <input id="base" placeholder="https://mail-tracking-chi.vercel.app" />
-<div class="hint">Same domain your Outlook macro uses.</div>
+<div class="hint">Your MailTracking dashboard's domain.</div>
 
-<label for="key">Shared key</label>
+<label for="key">Gmail key (GMAIL_KEY)</label>
 <input id="key" placeholder="GMAIL_KEY" />
-<div class="hint">Your deployment's GMAIL_KEY (or SHARED_SECRET if GMAIL_KEY is not set).</div>
+<div class="hint">Same value as GMAIL_KEY for Production in Vercel.</div>
 
 <button id="save">Save</button>
-<div class="status" id="status"></div>
+<button id="test">Test connection</button>
+<div class="status" id="status" role="status"></div>
 
+<script src="api.js"></script>
 <script src="popup.js"></script>

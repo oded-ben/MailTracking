@@ -90,12 +90,28 @@
     return true;
   }
 
+  // Hands the send to background.js, which registers it and shows a red badge
+  // on the toolbar icon if that fails.
+  function report(msg) {
+    try {
+      chrome.runtime.sendMessage({ type: "mt-register", ...msg }, (resp) =>
+        log("register response:", resp, chrome.runtime.lastError || "")
+      );
+    } catch (e) {
+      // The extension was reloaded while this Gmail tab stayed open. This old
+      // script can't reach it any more, not even to set the badge.
+      console.warn("[MailTracking] Email not tracked: refresh this Gmail tab.", e);
+    }
+  }
+
   function handleSend(root) {
+    const subject = fieldValue(root, "input[name='subjectbox']") || "(no subject)";
     if (!CONFIG || !CONFIG.base || !CONFIG.key) {
-      log("NOT configured yet — open the extension popup and save Backend URL + Shared key");
+      log("NOT configured yet — open the extension popup and save Backend URL + GMAIL_KEY");
+      // No pixel, but still report it so the badge shows the email went out untracked.
+      report({ subject });
       return;
     }
-    const subject = fieldValue(root, "input[name='subjectbox']") || "(no subject)";
     // Bcc intentionally excluded - the point of Bcc is that recipients don't
     // see each other, so it shouldn't end up sitting in a log column either.
     let to = ["to", "cc"]
@@ -112,10 +128,7 @@
     const injected = injectPixel(root, id, CONFIG.base);
     log("pixel injected:", injected, "| subject:", subject, "| to:", to, "| account:", account, "| id:", id);
 
-    chrome.runtime.sendMessage(
-      { type: "mt-register", base: CONFIG.base, key: CONFIG.key, id, subject, to, account },
-      (resp) => log("register response:", resp, chrome.runtime.lastError || "")
-    );
+    report({ base: CONFIG.base, key: CONFIG.key, id, subject, to, account });
   }
 
   // Send button — capture phase, so the pixel lands before Gmail reads the body.

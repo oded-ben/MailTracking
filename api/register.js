@@ -107,6 +107,10 @@ export default async function handler(req, res) {
   if (viaAddin && !b.id.startsWith("addin-")) return res.status(403).json({ error: "forbidden" });
   if (viaGmail && !b.id.startsWith("gmail-")) return res.status(403).json({ error: "forbidden" });
 
+  // "Test connection" in the Gmail extension's popup: the key and id prefix were
+  // accepted above, so stop before anything is stored.
+  if (b.test === true) return res.status(200).json({ ok: true, test: true });
+
   // Outlook master switch (dashboard button). Enforced here as well as in the
   // add-in itself, because Outlook caches the add-in script and an out-of-date
   // copy never asks. With the switch off, Outlook-originated registrations
